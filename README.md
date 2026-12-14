@@ -51,6 +51,8 @@ With the default demo running, open a second terminal in the project directory. 
 go run ./cmd/bots -count 10 -ramp 2s -warmup 2s -duration 15s
 ```
 
+Use `-duration 0` to keep the bots running until you press **Ctrl+C**. The default measurement period is three minutes after ramp-up and warm-up. The retry limit still applies to each bot.
+
 Each [bot](cmd/bots/) connects as a separate Go client, receives its own nearby entities, and sends the same input commands as a browser player. Compare the local counts in **Inside Golem** with the server-wide counts at [/api/pulse](http://127.0.0.1:8115/api/pulse).
 
 For a larger run, the following command connects 500 clients over 30 seconds, allows 30 seconds for warm-up, then measures for three minutes.

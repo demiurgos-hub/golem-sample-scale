@@ -28,7 +28,7 @@ var (
 	seed      = flag.Int64("seed", 42, "behaviour seed")
 	ramp      = flag.Duration("ramp", 30*time.Second, "arrival interval")
 	warm      = flag.Duration("warmup", 30*time.Second, "settling time after ramp")
-	duration  = flag.Duration("duration", 3*time.Minute, "measured time after warm-up")
+	duration  = flag.Duration("duration", 3*time.Minute, "measured time after warm-up (0 runs until interrupted)")
 	timeout   = flag.Duration("timeout", 12*time.Second, "connection and assignment timeout")
 	transport = flag.String("transport", "auto", "auto, websocket or webtransport")
 	retries   = flag.Int("retries", 3, "retry limit per client")
@@ -197,7 +197,7 @@ func run(ctx context.Context, m *terrain, s *slot, i int) {
 }
 func main() {
 	flag.Parse()
-	if *count <= 0 || *duration <= 0 || *ramp < 0 || *warm < 0 || *timeout <= 0 || *retries < 0 || !slices.Contains([]string{"auto", "websocket", "webtransport"}, *transport) {
+	if *count <= 0 || *duration < 0 || *ramp < 0 || *warm < 0 || *timeout <= 0 || *retries < 0 || !slices.Contains([]string{"auto", "websocket", "webtransport"}, *transport) {
 		log.Fatal("invalid options")
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -210,21 +210,32 @@ func main() {
 	for i := range slots {
 		wg.Go(func() { run(ctx, m, &slots[i], i) })
 	}
-	for _, phase := range []struct {
-		name   string
-		length time.Duration
-	}{{"ramp", *ramp}, {"warmup", *warm}, {"measure", *duration}} {
-		end := start.Add(phase.length)
-		for ctx.Err() == nil && time.Now().Before(end) {
-			sample(phase.name, slots)
-			wait(ctx, min(time.Second, time.Until(end)))
-		}
-		start = end
-	}
+	measure(ctx, start, *ramp, *warm, *duration, func(phase string) {
+		sample(phase, slots)
+	})
 	final := sample("end", slots)
 	cancel()
 	wg.Wait()
 	if final.Active != int64(*count) {
 		os.Exit(1)
+	}
+}
+
+func measure(ctx context.Context, start time.Time, rampUp, warmUp, duration time.Duration, report func(string)) {
+	for _, phase := range []struct {
+		name   string
+		length time.Duration
+	}{{"ramp", rampUp}, {"warmup", warmUp}, {"measure", duration}} {
+		unlimited := phase.name == "measure" && phase.length == 0
+		end := start.Add(phase.length)
+		for ctx.Err() == nil && (unlimited || time.Now().Before(end)) {
+			report(phase.name)
+			interval := time.Second
+			if !unlimited {
+				interval = min(interval, time.Until(end))
+			}
+			wait(ctx, interval)
+		}
+		start = end
 	}
 }
