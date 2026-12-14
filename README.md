@@ -35,7 +35,7 @@ Find the **turquoise scarf and white ring**. Deputies wear gold stars, and outla
 
 ## Watch replication in two windows
 
-Open the game in two browser windows and press **I** in each. Each window has its own avatar ID. The player, outlaw, deputy, and projectile counts come from that client's entity manager. The tick rate and 99th-percentile tick time come from the shared [server metrics](internal/game/metrics.go).
+Open the game in two browser windows and press **I** in each. Each window has its own avatar ID. The player, outlaw, deputy, and projectile counts come from that client's entity manager. The tick rate, median tick time (p50), and 99th-percentile tick time (p99) come from the shared [server metrics](internal/game/metrics.go).
 
 1. Start with both players together. Leave one by the post office and press **−** twice in that window. At **50%** the view spans 64 × 36 tiles, enough to see the field of interest boundary along the road. Zoom changes only the camera.
 2. Walk the other player east along the road. Watch the avatar and the **Players** count in the first window. Once the players are more than **28 tiles** apart, the distant avatar disappears while the road is still in view.

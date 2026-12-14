@@ -190,7 +190,7 @@ function status(s: GolemConnectionStatus) {
     : "";
 }
 function diagnostics(c: Client) {
-  let pulse: { Hz: number; P99: number } | null = null;
+  let pulse: { Hz: number; P50: number; P99: number } | null = null;
   async function sample() {
     if (!el("inside").hidden)
       try {
@@ -213,6 +213,7 @@ function diagnostics(c: Client) {
       Deputies: n[3],
       Projectiles: n[0],
       "Tick rate": pulse ? pulse.Hz.toFixed(1) + " Hz" : "—",
+      "Tick p50": pulse ? pulse.P50.toFixed(2) + " ms" : "—",
       "Tick p99": pulse ? pulse.P99.toFixed(2) + " ms" : "—",
     };
     el("data").innerHTML = Object.entries(rows)

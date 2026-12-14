@@ -122,7 +122,11 @@ test("real manager hysteresis, current re-entry state and disconnect", async ({
   await expect(a.locator("#zoom")).toHaveText("50%");
   await a.keyboard.press("i");
   await expect(a.locator("#data")).toContainText("#" + id);
-  await expect(a.locator("#data")).toContainText("Hz");
+  await expect(a.locator("#data div")).toContainText([
+    /Tick rate\s*\d+\.\d Hz/,
+    /Tick p50\s*\d+\.\d{2} ms/,
+    /Tick p99\s*\d+\.\d{2} ms/,
+  ]);
   expect(await members(a)).toEqual(ids);
   await a.keyboard.press("h");
   await expect(a.locator("header")).toBeHidden();
