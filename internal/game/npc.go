@@ -43,7 +43,8 @@ func (g *Game) Populate(outlaws, deputies int) error {
 			offset := []V{{X: 8, Y: 1}, {X: -9, Y: 2}, {X: 12, Y: -1}, {X: -5, Y: 7}, {X: 6, Y: 9}, {X: 14, Y: 6}, {X: -14, Y: -3}, {X: 2, Y: -9}}[i/8]
 			p = t.Add(offset)
 		case i < 900 && i%2 == 0:
-			p = g.Near(r, g.Towns[i%8], 43)
+			// Only even indices reach this branch, so advance one town per pair.
+			p = g.Near(r, g.Towns[(i/2)%len(g.Towns)], 43)
 		case i%3 == 0:
 			p = g.Near(r, g.Roads[r.Intn(len(g.Roads))], 10)
 		default:
