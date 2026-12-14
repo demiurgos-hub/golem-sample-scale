@@ -1,7 +1,8 @@
 import { PbReader } from "golem-engine";
-import { CharacterDelta, ProjectileDelta } from "./entities_pb.js";
-import { SyncedCharacter } from "./CharacterSynced.js";
-import { SyncedProjectile } from "./ProjectileSynced.js";
+import { DeputyDelta, OutlawDelta, PlayerDelta } from "./entities_pb.js";
+import { SyncedDeputy } from "./DeputySynced.js";
+import { SyncedOutlaw } from "./OutlawSynced.js";
+import { SyncedPlayer } from "./PlayerSynced.js";
 /**
  * Bounds compact records held for entities whose spawn has not arrived yet. When
  * it is reached, all records of the entity held longest are evicted and the
@@ -26,8 +27,9 @@ export class EntityManager {
         this._onSpawn = new Set();
         this._onUpdate = new Set();
         this._onRemove = new Set();
-        this._characterCtor = SyncedCharacter;
-        this._projectileCtor = SyncedProjectile;
+        this._deputyCtor = SyncedDeputy;
+        this._outlawCtor = SyncedOutlaw;
+        this._playerCtor = SyncedPlayer;
     }
     get(entityId) {
         return this._entities.get(entityId);
@@ -35,15 +37,20 @@ export class EntityManager {
     getAll() {
         return this._entities;
     }
-    /** Return the Character entity with the given id, if present. */
-    getCharacter(entityId) {
+    /** Return the Deputy entity with the given id, if present. */
+    getDeputy(entityId) {
         const entity = this._entities.get(entityId);
-        return entity instanceof SyncedCharacter ? entity : undefined;
+        return entity instanceof SyncedDeputy ? entity : undefined;
     }
-    /** Return the Projectile entity with the given id, if present. */
-    getProjectile(entityId) {
+    /** Return the Outlaw entity with the given id, if present. */
+    getOutlaw(entityId) {
         const entity = this._entities.get(entityId);
-        return entity instanceof SyncedProjectile ? entity : undefined;
+        return entity instanceof SyncedOutlaw ? entity : undefined;
+    }
+    /** Return the Player entity with the given id, if present. */
+    getPlayer(entityId) {
+        const entity = this._entities.get(entityId);
+        return entity instanceof SyncedPlayer ? entity : undefined;
     }
     /** Register a spawn listener. Returns an unsubscribe function. */
     onSpawn(fn) {
@@ -91,34 +98,47 @@ export class EntityManager {
         this._pendingResync.clear();
     }
     /**
-     * Register a custom subclass for Character entity logic.
+     * Register a custom subclass for Deputy entity logic.
      * Phaser presentation should use an entity-view registry instead.
      */
-    registerCharacter(ctor) { this._characterCtor = ctor; }
+    registerDeputy(ctor) { this._deputyCtor = ctor; }
     /**
-     * Register a custom subclass for Projectile entity logic.
+     * Register a custom subclass for Outlaw entity logic.
      * Phaser presentation should use an entity-view registry instead.
      */
-    registerProjectile(ctor) { this._projectileCtor = ctor; }
+    registerOutlaw(ctor) { this._outlawCtor = ctor; }
+    /**
+     * Register a custom subclass for Player entity logic.
+     * Phaser presentation should use an entity-view registry instead.
+     */
+    registerPlayer(ctor) { this._playerCtor = ctor; }
     /**
      * Process a decoded EntityUpdate from the server.
      * Creates, updates, or removes entities and fires the appropriate callback.
      */
     applyUpdate(update) {
-        if (update.characterState) {
-            this._applyStateCharacter(update.characterState);
+        if (update.deputyState) {
+            this._applyStateDeputy(update.deputyState);
             return;
         }
-        if (update.characterDelta) {
-            this._applyDeltaCharacter(update.characterDelta);
+        if (update.deputyDelta) {
+            this._applyDeltaDeputy(update.deputyDelta);
             return;
         }
-        if (update.projectileState) {
-            this._applyStateProjectile(update.projectileState);
+        if (update.outlawState) {
+            this._applyStateOutlaw(update.outlawState);
             return;
         }
-        if (update.projectileDelta) {
-            this._applyDeltaProjectile(update.projectileDelta);
+        if (update.outlawDelta) {
+            this._applyDeltaOutlaw(update.outlawDelta);
+            return;
+        }
+        if (update.playerState) {
+            this._applyStatePlayer(update.playerState);
+            return;
+        }
+        if (update.playerDelta) {
+            this._applyDeltaPlayer(update.playerDelta);
             return;
         }
         if (update.entityRemoved) {
@@ -150,18 +170,25 @@ export class EntityManager {
             return;
         }
         const body = r.remaining();
-        if (entity instanceof SyncedCharacter) {
-            const d = CharacterDelta.decode(body);
+        if (entity instanceof SyncedDeputy) {
+            const d = DeputyDelta.decode(body);
             d.entityId = id;
             d.revision = revision;
-            this._applyDeltaCharacter(d);
+            this._applyDeltaDeputy(d);
             return;
         }
-        if (entity instanceof SyncedProjectile) {
-            const d = ProjectileDelta.decode(body);
+        if (entity instanceof SyncedOutlaw) {
+            const d = OutlawDelta.decode(body);
             d.entityId = id;
             d.revision = revision;
-            this._applyDeltaProjectile(d);
+            this._applyDeltaOutlaw(d);
+            return;
+        }
+        if (entity instanceof SyncedPlayer) {
+            const d = PlayerDelta.decode(body);
+            d.entityId = id;
+            d.revision = revision;
+            this._applyDeltaPlayer(d);
             return;
         }
     }
@@ -257,7 +284,7 @@ export class EntityManager {
         const last = this._lastRevisions.get(entityId);
         return last !== undefined && revision < last;
     }
-    _applyStateCharacter(s) {
+    _applyStateDeputy(s) {
         const id = Number(s.entityId);
         const revision = Number(s.revision);
         if (this._isStale(id, revision)) {
@@ -267,7 +294,7 @@ export class EntityManager {
         let e = this._entities.get(id);
         const isNew = !e;
         if (isNew) {
-            e = new this._characterCtor(id);
+            e = new this._deputyCtor(id);
             this._entities.set(id, e);
         }
         e.applyState(s);
@@ -286,7 +313,7 @@ export class EntityManager {
                 fn(e);
         }
     }
-    _applyDeltaCharacter(d) {
+    _applyDeltaDeputy(d) {
         const id = Number(d.entityId);
         const revision = Number(d.revision);
         if (this._isStale(id, revision))
@@ -299,7 +326,7 @@ export class EntityManager {
                 fn(e);
         }
     }
-    _applyStateProjectile(s) {
+    _applyStateOutlaw(s) {
         const id = Number(s.entityId);
         const revision = Number(s.revision);
         if (this._isStale(id, revision)) {
@@ -309,7 +336,7 @@ export class EntityManager {
         let e = this._entities.get(id);
         const isNew = !e;
         if (isNew) {
-            e = new this._projectileCtor(id);
+            e = new this._outlawCtor(id);
             this._entities.set(id, e);
         }
         e.applyState(s);
@@ -328,7 +355,49 @@ export class EntityManager {
                 fn(e);
         }
     }
-    _applyDeltaProjectile(d) {
+    _applyDeltaOutlaw(d) {
+        const id = Number(d.entityId);
+        const revision = Number(d.revision);
+        if (this._isStale(id, revision))
+            return;
+        const e = this._entities.get(id);
+        if (e) {
+            e.applyDelta(d);
+            this._lastRevisions.set(id, revision);
+            for (const fn of this._onUpdate)
+                fn(e);
+        }
+    }
+    _applyStatePlayer(s) {
+        const id = Number(s.entityId);
+        const revision = Number(s.revision);
+        if (this._isStale(id, revision)) {
+            this._staleFullState(id);
+            return;
+        }
+        let e = this._entities.get(id);
+        const isNew = !e;
+        if (isNew) {
+            e = new this._playerCtor(id);
+            this._entities.set(id, e);
+        }
+        e.applyState(s);
+        this._lastRevisions.set(id, revision);
+        this._appliedFullState(id, revision);
+        if (isNew) {
+            const epoch = this._clearEpoch;
+            e.onSpawn?.();
+            for (const fn of this._onSpawn)
+                fn(e);
+            if (this._clearEpoch === epoch)
+                this._replayHeldCompact(id);
+        }
+        else {
+            for (const fn of this._onUpdate)
+                fn(e);
+        }
+    }
+    _applyDeltaPlayer(d) {
         const id = Number(d.entityId);
         const revision = Number(d.revision);
         if (this._isStale(id, revision))

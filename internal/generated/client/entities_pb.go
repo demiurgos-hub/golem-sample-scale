@@ -7,19 +7,17 @@ import (
 	"github.com/demiurgos-hub/golem-engine/golem-go-client/pb"
 )
 
-type CharacterState struct {
+type DeputyState struct {
 	EntityId int64
 	PosX     float32
 	PosY     float32
 	Revision uint64
-	Kind     int32
 	Hp       int32
-	Self     bool
 	Life     int32
 }
 
 // Marshal encodes the message to protobuf wire format.
-func (m *CharacterState) Marshal() []byte {
+func (m *DeputyState) Marshal() []byte {
 	w := &pb.Writer{}
 	if m.EntityId != 0 {
 		w.Tag(1, 0).Int64(m.EntityId)
@@ -33,26 +31,20 @@ func (m *CharacterState) Marshal() []byte {
 	if m.Revision != 0 {
 		w.Tag(1000, 0).Uint64(m.Revision)
 	}
-	if m.Kind != 0 {
-		w.Tag(4, 0).Int32(m.Kind)
-	}
 	if m.Hp != 0 {
-		w.Tag(5, 0).Int32(m.Hp)
-	}
-	if m.Self {
-		w.Tag(6, 0).Bool(m.Self)
+		w.Tag(4, 0).Int32(m.Hp)
 	}
 	if m.Life != 0 {
-		w.Tag(7, 0).Int32(m.Life)
+		w.Tag(5, 0).Int32(m.Life)
 	}
 	return w.Finish()
 }
 
 // Unmarshal decodes the message from protobuf wire format.
-func (m *CharacterState) Unmarshal(data []byte) (retErr error) {
+func (m *DeputyState) Unmarshal(data []byte) (retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
-			retErr = fmt.Errorf("pb: decode CharacterState: %v", r)
+			retErr = fmt.Errorf("pb: decode DeputyState: %v", r)
 		}
 	}()
 	rd := pb.NewReader(data)
@@ -68,12 +60,8 @@ func (m *CharacterState) Unmarshal(data []byte) (retErr error) {
 		case 1000:
 			m.Revision = rd.Uint64()
 		case 4:
-			m.Kind = rd.Int32()
-		case 5:
 			m.Hp = rd.Int32()
-		case 6:
-			m.Self = rd.Bool()
-		case 7:
+		case 5:
 			m.Life = rd.Int32()
 		default:
 			rd.Skip(wire)
@@ -82,19 +70,17 @@ func (m *CharacterState) Unmarshal(data []byte) (retErr error) {
 	return nil
 }
 
-type CharacterDelta struct {
+type DeputyDelta struct {
 	EntityId int64
 	PosX     *float32
 	PosY     *float32
 	Revision uint64
-	Kind     *int32
 	Hp       *int32
-	Self     *bool
 	Life     *int32
 }
 
 // Marshal encodes the message to protobuf wire format.
-func (m *CharacterDelta) Marshal() []byte {
+func (m *DeputyDelta) Marshal() []byte {
 	w := &pb.Writer{}
 	if m.EntityId != 0 {
 		w.Tag(1, 0).Int64(m.EntityId)
@@ -108,26 +94,20 @@ func (m *CharacterDelta) Marshal() []byte {
 	if m.Revision != 0 {
 		w.Tag(1000, 0).Uint64(m.Revision)
 	}
-	if m.Kind != nil {
-		w.Tag(4, 0).Int32(*m.Kind)
-	}
 	if m.Hp != nil {
-		w.Tag(5, 0).Int32(*m.Hp)
-	}
-	if m.Self != nil {
-		w.Tag(6, 0).Bool(*m.Self)
+		w.Tag(4, 0).Int32(*m.Hp)
 	}
 	if m.Life != nil {
-		w.Tag(7, 0).Int32(*m.Life)
+		w.Tag(5, 0).Int32(*m.Life)
 	}
 	return w.Finish()
 }
 
 // Unmarshal decodes the message from protobuf wire format.
-func (m *CharacterDelta) Unmarshal(data []byte) (retErr error) {
+func (m *DeputyDelta) Unmarshal(data []byte) (retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
-			retErr = fmt.Errorf("pb: decode CharacterDelta: %v", r)
+			retErr = fmt.Errorf("pb: decode DeputyDelta: %v", r)
 		}
 	}()
 	rd := pb.NewReader(data)
@@ -146,14 +126,8 @@ func (m *CharacterDelta) Unmarshal(data []byte) (retErr error) {
 			m.Revision = rd.Uint64()
 		case 4:
 			v := rd.Int32()
-			m.Kind = &v
-		case 5:
-			v := rd.Int32()
 			m.Hp = &v
-		case 6:
-			v := rd.Bool()
-			m.Self = &v
-		case 7:
+		case 5:
 			v := rd.Int32()
 			m.Life = &v
 		default:
@@ -163,18 +137,17 @@ func (m *CharacterDelta) Unmarshal(data []byte) (retErr error) {
 	return nil
 }
 
-type ProjectileState struct {
+type OutlawState struct {
 	EntityId int64
 	PosX     float32
 	PosY     float32
 	Revision uint64
-	Source   int64
-	Vx       float32
-	Vy       float32
+	Hp       int32
+	Life     int32
 }
 
 // Marshal encodes the message to protobuf wire format.
-func (m *ProjectileState) Marshal() []byte {
+func (m *OutlawState) Marshal() []byte {
 	w := &pb.Writer{}
 	if m.EntityId != 0 {
 		w.Tag(1, 0).Int64(m.EntityId)
@@ -188,23 +161,20 @@ func (m *ProjectileState) Marshal() []byte {
 	if m.Revision != 0 {
 		w.Tag(1000, 0).Uint64(m.Revision)
 	}
-	if m.Source != 0 {
-		w.Tag(4, 0).Int64(m.Source)
+	if m.Hp != 0 {
+		w.Tag(4, 0).Int32(m.Hp)
 	}
-	if m.Vx != 0 {
-		w.Tag(5, 5).Float32(m.Vx)
-	}
-	if m.Vy != 0 {
-		w.Tag(6, 5).Float32(m.Vy)
+	if m.Life != 0 {
+		w.Tag(5, 0).Int32(m.Life)
 	}
 	return w.Finish()
 }
 
 // Unmarshal decodes the message from protobuf wire format.
-func (m *ProjectileState) Unmarshal(data []byte) (retErr error) {
+func (m *OutlawState) Unmarshal(data []byte) (retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
-			retErr = fmt.Errorf("pb: decode ProjectileState: %v", r)
+			retErr = fmt.Errorf("pb: decode OutlawState: %v", r)
 		}
 	}()
 	rd := pb.NewReader(data)
@@ -220,11 +190,9 @@ func (m *ProjectileState) Unmarshal(data []byte) (retErr error) {
 		case 1000:
 			m.Revision = rd.Uint64()
 		case 4:
-			m.Source = rd.Int64()
+			m.Hp = rd.Int32()
 		case 5:
-			m.Vx = rd.Float32()
-		case 6:
-			m.Vy = rd.Float32()
+			m.Life = rd.Int32()
 		default:
 			rd.Skip(wire)
 		}
@@ -232,18 +200,17 @@ func (m *ProjectileState) Unmarshal(data []byte) (retErr error) {
 	return nil
 }
 
-type ProjectileDelta struct {
+type OutlawDelta struct {
 	EntityId int64
 	PosX     *float32
 	PosY     *float32
 	Revision uint64
-	Source   *int64
-	Vx       *float32
-	Vy       *float32
+	Hp       *int32
+	Life     *int32
 }
 
 // Marshal encodes the message to protobuf wire format.
-func (m *ProjectileDelta) Marshal() []byte {
+func (m *OutlawDelta) Marshal() []byte {
 	w := &pb.Writer{}
 	if m.EntityId != 0 {
 		w.Tag(1, 0).Int64(m.EntityId)
@@ -257,23 +224,20 @@ func (m *ProjectileDelta) Marshal() []byte {
 	if m.Revision != 0 {
 		w.Tag(1000, 0).Uint64(m.Revision)
 	}
-	if m.Source != nil {
-		w.Tag(4, 0).Int64(*m.Source)
+	if m.Hp != nil {
+		w.Tag(4, 0).Int32(*m.Hp)
 	}
-	if m.Vx != nil {
-		w.Tag(5, 5).Float32(*m.Vx)
-	}
-	if m.Vy != nil {
-		w.Tag(6, 5).Float32(*m.Vy)
+	if m.Life != nil {
+		w.Tag(5, 0).Int32(*m.Life)
 	}
 	return w.Finish()
 }
 
 // Unmarshal decodes the message from protobuf wire format.
-func (m *ProjectileDelta) Unmarshal(data []byte) (retErr error) {
+func (m *OutlawDelta) Unmarshal(data []byte) (retErr error) {
 	defer func() {
 		if r := recover(); r != nil {
-			retErr = fmt.Errorf("pb: decode ProjectileDelta: %v", r)
+			retErr = fmt.Errorf("pb: decode OutlawDelta: %v", r)
 		}
 	}()
 	rd := pb.NewReader(data)
@@ -291,14 +255,154 @@ func (m *ProjectileDelta) Unmarshal(data []byte) (retErr error) {
 		case 1000:
 			m.Revision = rd.Uint64()
 		case 4:
-			v := rd.Int64()
-			m.Source = &v
+			v := rd.Int32()
+			m.Hp = &v
 		case 5:
-			v := rd.Float32()
-			m.Vx = &v
+			v := rd.Int32()
+			m.Life = &v
+		default:
+			rd.Skip(wire)
+		}
+	}
+	return nil
+}
+
+type PlayerState struct {
+	EntityId int64
+	PosX     float32
+	PosY     float32
+	Revision uint64
+	Hp       int32
+	Self     bool
+	Life     int32
+}
+
+// Marshal encodes the message to protobuf wire format.
+func (m *PlayerState) Marshal() []byte {
+	w := &pb.Writer{}
+	if m.EntityId != 0 {
+		w.Tag(1, 0).Int64(m.EntityId)
+	}
+	if m.PosX != 0 {
+		w.Tag(2, 5).Float32(m.PosX)
+	}
+	if m.PosY != 0 {
+		w.Tag(3, 5).Float32(m.PosY)
+	}
+	if m.Revision != 0 {
+		w.Tag(1000, 0).Uint64(m.Revision)
+	}
+	if m.Hp != 0 {
+		w.Tag(4, 0).Int32(m.Hp)
+	}
+	if m.Self {
+		w.Tag(5, 0).Bool(m.Self)
+	}
+	if m.Life != 0 {
+		w.Tag(6, 0).Int32(m.Life)
+	}
+	return w.Finish()
+}
+
+// Unmarshal decodes the message from protobuf wire format.
+func (m *PlayerState) Unmarshal(data []byte) (retErr error) {
+	defer func() {
+		if r := recover(); r != nil {
+			retErr = fmt.Errorf("pb: decode PlayerState: %v", r)
+		}
+	}()
+	rd := pb.NewReader(data)
+	for !rd.Done() {
+		field, wire := rd.Tag()
+		switch field {
+		case 1:
+			m.EntityId = rd.Int64()
+		case 2:
+			m.PosX = rd.Float32()
+		case 3:
+			m.PosY = rd.Float32()
+		case 1000:
+			m.Revision = rd.Uint64()
+		case 4:
+			m.Hp = rd.Int32()
+		case 5:
+			m.Self = rd.Bool()
 		case 6:
+			m.Life = rd.Int32()
+		default:
+			rd.Skip(wire)
+		}
+	}
+	return nil
+}
+
+type PlayerDelta struct {
+	EntityId int64
+	PosX     *float32
+	PosY     *float32
+	Revision uint64
+	Hp       *int32
+	Self     *bool
+	Life     *int32
+}
+
+// Marshal encodes the message to protobuf wire format.
+func (m *PlayerDelta) Marshal() []byte {
+	w := &pb.Writer{}
+	if m.EntityId != 0 {
+		w.Tag(1, 0).Int64(m.EntityId)
+	}
+	if m.PosX != nil {
+		w.Tag(2, 5).Float32(*m.PosX)
+	}
+	if m.PosY != nil {
+		w.Tag(3, 5).Float32(*m.PosY)
+	}
+	if m.Revision != 0 {
+		w.Tag(1000, 0).Uint64(m.Revision)
+	}
+	if m.Hp != nil {
+		w.Tag(4, 0).Int32(*m.Hp)
+	}
+	if m.Self != nil {
+		w.Tag(5, 0).Bool(*m.Self)
+	}
+	if m.Life != nil {
+		w.Tag(6, 0).Int32(*m.Life)
+	}
+	return w.Finish()
+}
+
+// Unmarshal decodes the message from protobuf wire format.
+func (m *PlayerDelta) Unmarshal(data []byte) (retErr error) {
+	defer func() {
+		if r := recover(); r != nil {
+			retErr = fmt.Errorf("pb: decode PlayerDelta: %v", r)
+		}
+	}()
+	rd := pb.NewReader(data)
+	for !rd.Done() {
+		field, wire := rd.Tag()
+		switch field {
+		case 1:
+			m.EntityId = rd.Int64()
+		case 2:
 			v := rd.Float32()
-			m.Vy = &v
+			m.PosX = &v
+		case 3:
+			v := rd.Float32()
+			m.PosY = &v
+		case 1000:
+			m.Revision = rd.Uint64()
+		case 4:
+			v := rd.Int32()
+			m.Hp = &v
+		case 5:
+			v := rd.Bool()
+			m.Self = &v
+		case 6:
+			v := rd.Int32()
+			m.Life = &v
 		default:
 			rd.Skip(wire)
 		}
@@ -350,21 +454,29 @@ type isEntityUpdatePayload interface{ isEntityUpdatePayload() }
 // EntityUpdate wraps one protocol payload.
 type EntityUpdate struct{ Payload isEntityUpdatePayload }
 
-type EntityUpdate_CharacterState struct{ CharacterState *CharacterState }
+type EntityUpdate_DeputyState struct{ DeputyState *DeputyState }
 
-func (*EntityUpdate_CharacterState) isEntityUpdatePayload() {}
+func (*EntityUpdate_DeputyState) isEntityUpdatePayload() {}
 
-type EntityUpdate_CharacterDelta struct{ CharacterDelta *CharacterDelta }
+type EntityUpdate_DeputyDelta struct{ DeputyDelta *DeputyDelta }
 
-func (*EntityUpdate_CharacterDelta) isEntityUpdatePayload() {}
+func (*EntityUpdate_DeputyDelta) isEntityUpdatePayload() {}
 
-type EntityUpdate_ProjectileState struct{ ProjectileState *ProjectileState }
+type EntityUpdate_OutlawState struct{ OutlawState *OutlawState }
 
-func (*EntityUpdate_ProjectileState) isEntityUpdatePayload() {}
+func (*EntityUpdate_OutlawState) isEntityUpdatePayload() {}
 
-type EntityUpdate_ProjectileDelta struct{ ProjectileDelta *ProjectileDelta }
+type EntityUpdate_OutlawDelta struct{ OutlawDelta *OutlawDelta }
 
-func (*EntityUpdate_ProjectileDelta) isEntityUpdatePayload() {}
+func (*EntityUpdate_OutlawDelta) isEntityUpdatePayload() {}
+
+type EntityUpdate_PlayerState struct{ PlayerState *PlayerState }
+
+func (*EntityUpdate_PlayerState) isEntityUpdatePayload() {}
+
+type EntityUpdate_PlayerDelta struct{ PlayerDelta *PlayerDelta }
+
+func (*EntityUpdate_PlayerDelta) isEntityUpdatePayload() {}
 
 type EntityUpdate_EntityRemoved struct{ EntityRemoved *EntityRemoved }
 
@@ -374,16 +486,20 @@ func (*EntityUpdate_EntityRemoved) isEntityUpdatePayload() {}
 func (m *EntityUpdate) Marshal() []byte {
 	w := &pb.Writer{}
 	switch p := m.Payload.(type) {
-	case *EntityUpdate_CharacterState:
-		w.Tag(1, 2).Bytes(p.CharacterState.Marshal())
-	case *EntityUpdate_CharacterDelta:
-		w.Tag(2, 2).Bytes(p.CharacterDelta.Marshal())
-	case *EntityUpdate_ProjectileState:
-		w.Tag(3, 2).Bytes(p.ProjectileState.Marshal())
-	case *EntityUpdate_ProjectileDelta:
-		w.Tag(4, 2).Bytes(p.ProjectileDelta.Marshal())
+	case *EntityUpdate_DeputyState:
+		w.Tag(1, 2).Bytes(p.DeputyState.Marshal())
+	case *EntityUpdate_DeputyDelta:
+		w.Tag(2, 2).Bytes(p.DeputyDelta.Marshal())
+	case *EntityUpdate_OutlawState:
+		w.Tag(3, 2).Bytes(p.OutlawState.Marshal())
+	case *EntityUpdate_OutlawDelta:
+		w.Tag(4, 2).Bytes(p.OutlawDelta.Marshal())
+	case *EntityUpdate_PlayerState:
+		w.Tag(5, 2).Bytes(p.PlayerState.Marshal())
+	case *EntityUpdate_PlayerDelta:
+		w.Tag(6, 2).Bytes(p.PlayerDelta.Marshal())
 	case *EntityUpdate_EntityRemoved:
-		w.Tag(5, 2).Bytes(p.EntityRemoved.Marshal())
+		w.Tag(7, 2).Bytes(p.EntityRemoved.Marshal())
 	}
 	return w.Finish()
 }
@@ -400,30 +516,42 @@ func (m *EntityUpdate) Unmarshal(data []byte) (retErr error) {
 		field, wire := rd.Tag()
 		switch field {
 		case 1:
-			sub := &CharacterState{}
+			sub := &DeputyState{}
 			if err := sub.Unmarshal(rd.Bytes()); err != nil {
 				return err
 			}
-			m.Payload = &EntityUpdate_CharacterState{CharacterState: sub}
+			m.Payload = &EntityUpdate_DeputyState{DeputyState: sub}
 		case 2:
-			sub := &CharacterDelta{}
+			sub := &DeputyDelta{}
 			if err := sub.Unmarshal(rd.Bytes()); err != nil {
 				return err
 			}
-			m.Payload = &EntityUpdate_CharacterDelta{CharacterDelta: sub}
+			m.Payload = &EntityUpdate_DeputyDelta{DeputyDelta: sub}
 		case 3:
-			sub := &ProjectileState{}
+			sub := &OutlawState{}
 			if err := sub.Unmarshal(rd.Bytes()); err != nil {
 				return err
 			}
-			m.Payload = &EntityUpdate_ProjectileState{ProjectileState: sub}
+			m.Payload = &EntityUpdate_OutlawState{OutlawState: sub}
 		case 4:
-			sub := &ProjectileDelta{}
+			sub := &OutlawDelta{}
 			if err := sub.Unmarshal(rd.Bytes()); err != nil {
 				return err
 			}
-			m.Payload = &EntityUpdate_ProjectileDelta{ProjectileDelta: sub}
+			m.Payload = &EntityUpdate_OutlawDelta{OutlawDelta: sub}
 		case 5:
+			sub := &PlayerState{}
+			if err := sub.Unmarshal(rd.Bytes()); err != nil {
+				return err
+			}
+			m.Payload = &EntityUpdate_PlayerState{PlayerState: sub}
+		case 6:
+			sub := &PlayerDelta{}
+			if err := sub.Unmarshal(rd.Bytes()); err != nil {
+				return err
+			}
+			m.Payload = &EntityUpdate_PlayerDelta{PlayerDelta: sub}
+		case 7:
 			sub := &EntityRemoved{}
 			if err := sub.Unmarshal(rd.Bytes()); err != nil {
 				return err

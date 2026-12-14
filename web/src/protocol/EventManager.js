@@ -6,6 +6,8 @@ export class EventManager {
     constructor(entities) {
         this._onImpact = new Set();
         this._onNotice = new Set();
+        this._onShotLaunched = new Set();
+        this._onShotStopped = new Set();
         this._entities = entities;
     }
     /** Register a handler for the session Impact event. Returns an unsubscribe function. */
@@ -17,6 +19,16 @@ export class EventManager {
     onNotice(fn) {
         this._onNotice.add(fn);
         return () => { this._onNotice.delete(fn); };
+    }
+    /** Register a handler for the session ShotLaunched event. Returns an unsubscribe function. */
+    onShotLaunched(fn) {
+        this._onShotLaunched.add(fn);
+        return () => { this._onShotLaunched.delete(fn); };
+    }
+    /** Register a handler for the session ShotStopped event. Returns an unsubscribe function. */
+    onShotStopped(fn) {
+        this._onShotStopped.add(fn);
+        return () => { this._onShotStopped.delete(fn); };
     }
     /** Subscribe to every entity-targeted event in schema order. */
     subscribeEntityEvents(dispatch) {
@@ -32,6 +44,16 @@ export class EventManager {
         if (update.notice) {
             for (const fn of this._onNotice)
                 fn(update.notice);
+            return;
+        }
+        if (update.shotLaunched) {
+            for (const fn of this._onShotLaunched)
+                fn(update.shotLaunched);
+            return;
+        }
+        if (update.shotStopped) {
+            for (const fn of this._onShotStopped)
+                fn(update.shotStopped);
             return;
         }
     }

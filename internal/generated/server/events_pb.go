@@ -79,6 +79,114 @@ func (m *NoticeEvent) Unmarshal(data []byte) (retErr error) {
 	return nil
 }
 
+type ShotLaunchedEvent struct {
+	ShotId      int64
+	X           float32
+	Y           float32
+	Vx          float32
+	Vy          float32
+	MaxDuration float32
+}
+
+// Marshal encodes the payload to protobuf wire format.
+func (m *ShotLaunchedEvent) Marshal() []byte {
+	w := &pb.Writer{}
+	if m.ShotId != 0 {
+		w.Tag(1, 0).Int64(m.ShotId)
+	}
+	if m.X != 0 {
+		w.Tag(2, 5).Float32(m.X)
+	}
+	if m.Y != 0 {
+		w.Tag(3, 5).Float32(m.Y)
+	}
+	if m.Vx != 0 {
+		w.Tag(4, 5).Float32(m.Vx)
+	}
+	if m.Vy != 0 {
+		w.Tag(5, 5).Float32(m.Vy)
+	}
+	if m.MaxDuration != 0 {
+		w.Tag(6, 5).Float32(m.MaxDuration)
+	}
+	return w.Finish()
+}
+
+// Unmarshal decodes the payload from protobuf wire format.
+func (m *ShotLaunchedEvent) Unmarshal(data []byte) (retErr error) {
+	defer func() {
+		if r := recover(); r != nil {
+			retErr = fmt.Errorf("pb: decode ShotLaunchedEvent: %v", r)
+		}
+	}()
+	rd := pb.NewReader(data)
+	for !rd.Done() {
+		field, wire := rd.Tag()
+		switch field {
+		case 1:
+			m.ShotId = rd.Int64()
+		case 2:
+			m.X = rd.Float32()
+		case 3:
+			m.Y = rd.Float32()
+		case 4:
+			m.Vx = rd.Float32()
+		case 5:
+			m.Vy = rd.Float32()
+		case 6:
+			m.MaxDuration = rd.Float32()
+		default:
+			rd.Skip(wire)
+		}
+	}
+	return nil
+}
+
+type ShotStoppedEvent struct {
+	ShotId int64
+	X      float32
+	Y      float32
+}
+
+// Marshal encodes the payload to protobuf wire format.
+func (m *ShotStoppedEvent) Marshal() []byte {
+	w := &pb.Writer{}
+	if m.ShotId != 0 {
+		w.Tag(1, 0).Int64(m.ShotId)
+	}
+	if m.X != 0 {
+		w.Tag(2, 5).Float32(m.X)
+	}
+	if m.Y != 0 {
+		w.Tag(3, 5).Float32(m.Y)
+	}
+	return w.Finish()
+}
+
+// Unmarshal decodes the payload from protobuf wire format.
+func (m *ShotStoppedEvent) Unmarshal(data []byte) (retErr error) {
+	defer func() {
+		if r := recover(); r != nil {
+			retErr = fmt.Errorf("pb: decode ShotStoppedEvent: %v", r)
+		}
+	}()
+	rd := pb.NewReader(data)
+	for !rd.Done() {
+		field, wire := rd.Tag()
+		switch field {
+		case 1:
+			m.ShotId = rd.Int64()
+		case 2:
+			m.X = rd.Float32()
+		case 3:
+			m.Y = rd.Float32()
+		default:
+			rd.Skip(wire)
+		}
+	}
+	return nil
+}
+
 type isServerEventPayload interface{ isServerEventPayload() }
 
 // ServerEvent wraps one protocol payload.
@@ -92,6 +200,14 @@ type ServerEvent_NoticeEvent struct{ NoticeEvent *NoticeEvent }
 
 func (*ServerEvent_NoticeEvent) isServerEventPayload() {}
 
+type ServerEvent_ShotLaunchedEvent struct{ ShotLaunchedEvent *ShotLaunchedEvent }
+
+func (*ServerEvent_ShotLaunchedEvent) isServerEventPayload() {}
+
+type ServerEvent_ShotStoppedEvent struct{ ShotStoppedEvent *ShotStoppedEvent }
+
+func (*ServerEvent_ShotStoppedEvent) isServerEventPayload() {}
+
 // Marshal encodes the envelope to protobuf wire format.
 func (m *ServerEvent) Marshal() []byte {
 	w := &pb.Writer{}
@@ -100,6 +216,10 @@ func (m *ServerEvent) Marshal() []byte {
 		w.Tag(1, 2).Bytes(p.ImpactEvent.Marshal())
 	case *ServerEvent_NoticeEvent:
 		w.Tag(2, 2).Bytes(p.NoticeEvent.Marshal())
+	case *ServerEvent_ShotLaunchedEvent:
+		w.Tag(3, 2).Bytes(p.ShotLaunchedEvent.Marshal())
+	case *ServerEvent_ShotStoppedEvent:
+		w.Tag(4, 2).Bytes(p.ShotStoppedEvent.Marshal())
 	}
 	return w.Finish()
 }
@@ -127,6 +247,18 @@ func (m *ServerEvent) Unmarshal(data []byte) (retErr error) {
 				return err
 			}
 			m.Payload = &ServerEvent_NoticeEvent{NoticeEvent: sub}
+		case 3:
+			sub := &ShotLaunchedEvent{}
+			if err := sub.Unmarshal(rd.Bytes()); err != nil {
+				return err
+			}
+			m.Payload = &ServerEvent_ShotLaunchedEvent{ShotLaunchedEvent: sub}
+		case 4:
+			sub := &ShotStoppedEvent{}
+			if err := sub.Unmarshal(rd.Bytes()); err != nil {
+				return err
+			}
+			m.Payload = &ServerEvent_ShotStoppedEvent{ShotStoppedEvent: sub}
 		default:
 			rd.Skip(wire)
 		}

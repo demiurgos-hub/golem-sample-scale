@@ -3,46 +3,60 @@ syntax = "proto3";
 package frontier;
 option go_package = "";
 
-message CharacterState {
+message DeputyState {
   int64 entity_id = 1;
   float pos_x = 2;
   float pos_y = 3;
   uint64 revision = 1000;
-  int32 kind = 4;
-  int32 hp = 5;
-  bool self = 6;
-  int32 life = 7;
+  int32 hp = 4;
+  int32 life = 5;
 }
 
-message CharacterDelta {
+message DeputyDelta {
   int64 entity_id = 1;
   optional float pos_x = 2;
   optional float pos_y = 3;
   uint64 revision = 1000;
-  optional int32 kind = 4;
-  optional int32 hp = 5;
-  optional bool self = 6;
-  optional int32 life = 7;
+  optional int32 hp = 4;
+  optional int32 life = 5;
 }
 
-message ProjectileState {
+message OutlawState {
   int64 entity_id = 1;
   float pos_x = 2;
   float pos_y = 3;
   uint64 revision = 1000;
-  int64 source = 4;
-  float vx = 5;
-  float vy = 6;
+  int32 hp = 4;
+  int32 life = 5;
 }
 
-message ProjectileDelta {
+message OutlawDelta {
   int64 entity_id = 1;
   optional float pos_x = 2;
   optional float pos_y = 3;
   uint64 revision = 1000;
-  optional int64 source = 4;
-  optional float vx = 5;
-  optional float vy = 6;
+  optional int32 hp = 4;
+  optional int32 life = 5;
+}
+
+message PlayerState {
+  int64 entity_id = 1;
+  float pos_x = 2;
+  float pos_y = 3;
+  uint64 revision = 1000;
+  int32 hp = 4;
+  bool self = 5;
+  int32 life = 6;
+}
+
+message PlayerDelta {
+  int64 entity_id = 1;
+  optional float pos_x = 2;
+  optional float pos_y = 3;
+  uint64 revision = 1000;
+  optional int32 hp = 4;
+  optional bool self = 5;
+  optional int32 life = 6;
 }
 
 message EntityRemoved {
@@ -52,11 +66,13 @@ message EntityRemoved {
 
 message EntityUpdate {
   oneof payload {
-    CharacterState character_state = 1;
-    CharacterDelta character_delta = 2;
-    ProjectileState projectile_state = 3;
-    ProjectileDelta projectile_delta = 4;
-    EntityRemoved entity_removed = 5;
+    DeputyState deputy_state = 1;
+    DeputyDelta deputy_delta = 2;
+    OutlawState outlaw_state = 3;
+    OutlawDelta outlaw_delta = 4;
+    PlayerState player_state = 5;
+    PlayerDelta player_delta = 6;
+    EntityRemoved entity_removed = 7;
   }
 }
 
@@ -88,10 +104,27 @@ message NoticeEvent {
   string message = 1;
 }
 
+message ShotLaunchedEvent {
+  int64 shot_id = 1;
+  float x = 2;
+  float y = 3;
+  float vx = 4;
+  float vy = 5;
+  float max_duration = 6;
+}
+
+message ShotStoppedEvent {
+  int64 shot_id = 1;
+  float x = 2;
+  float y = 3;
+}
+
 message ServerEvent {
   oneof payload {
     ImpactEvent impact = 1;
     NoticeEvent notice = 2;
+    ShotLaunchedEvent shot_launched = 3;
+    ShotStoppedEvent shot_stopped = 4;
   }
 }
 

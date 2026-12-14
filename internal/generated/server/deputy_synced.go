@@ -8,26 +8,24 @@ import (
 	"github.com/demiurgos-hub/golem-engine/golem/pb"
 )
 
-var _ golem.Entity = (*SyncedProjectile)(nil)
+var _ golem.Entity = (*SyncedDeputy)(nil)
 
-// --- Projectile ---
+// --- Deputy ---
 
 const (
-	projectileFieldPosX   uint64 = 1 << 0
-	projectileFieldPosY   uint64 = 1 << 1
-	projectileFieldSource uint64 = 1 << 2
-	projectileFieldVx     uint64 = 1 << 3
-	projectileFieldVy     uint64 = 1 << 4
+	deputyFieldPosX uint64 = 1 << 0
+	deputyFieldPosY uint64 = 1 << 1
+	deputyFieldHp   uint64 = 1 << 2
+	deputyFieldLife uint64 = 1 << 3
 )
 
-type SyncedProjectile struct {
+type SyncedDeputy struct {
 	mu            sync.Mutex
 	entityID      int64
 	posX          float32
 	posY          float32
-	source        int64
-	vx            float32
-	vy            float32
+	hp            int32
+	life          int32
 	dirty         uint64
 	lastFlushMask uint64
 	revision      uint64
@@ -39,16 +37,15 @@ type SyncedProjectile struct {
 	srv *golem.Server
 }
 
-func NewSyncedProjectile(posX float32, posY float32, source int64, vx float32, vy float32, entityID ...int64) *SyncedProjectile {
+func NewSyncedDeputy(posX float32, posY float32, hp int32, life int32, entityID ...int64) *SyncedDeputy {
 	// The parameters are named after the vars, so the body uses only names
 	// with an underscore, which SnakeToCamel never emits, and no predeclared
 	// identifier (a var may be named len, nil or int64).
-	_s := &SyncedProjectile{
-		posX:   posX,
-		posY:   posY,
-		source: source,
-		vx:     vx,
-		vy:     vy,
+	_s := &SyncedDeputy{
+		posX: posX,
+		posY: posY,
+		hp:   hp,
+		life: life,
 	}
 	for _, _id := range entityID {
 		_s.entityID = _id
@@ -57,11 +54,11 @@ func NewSyncedProjectile(posX float32, posY float32, source int64, vx float32, v
 	return _s
 }
 
-func (s *SyncedProjectile) EntityID() int64 { return s.entityID }
+func (s *SyncedDeputy) EntityID() int64 { return s.entityID }
 
 // SetEntityID assigns the entity's ID. Called by golem.Server.CreateEntity when
 // the entity was constructed without an explicit ID.
-func (s *SyncedProjectile) SetEntityID(id int64) {
+func (s *SyncedDeputy) SetEntityID(id int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.entityID = id
@@ -69,26 +66,26 @@ func (s *SyncedProjectile) SetEntityID(id int64) {
 
 // BindServer stores the owning server. Called by golem.Server.CreateEntity after
 // ID assignment and before registry insertion so OnSpawn can use Server().
-// Wrapper types that embed *SyncedProjectile inherit this method.
-func (s *SyncedProjectile) BindServer(srv *golem.Server) {
+// Wrapper types that embed *SyncedDeputy inherit this method.
+func (s *SyncedDeputy) BindServer(srv *golem.Server) {
 	s.srv = srv
 }
 
 // Server returns the owning *golem.Server, or nil if the entity has not yet
-// been registered via CreateEntity. Wrapper types that embed *SyncedProjectile
+// been registered via CreateEntity. Wrapper types that embed *SyncedDeputy
 // inherit this accessor.
-func (s *SyncedProjectile) Server() *golem.Server {
+func (s *SyncedDeputy) Server() *golem.Server {
 	return s.srv
 }
 
 // BindDirtyHandle is called by the registry when the entity is published. It
 // accepts the handle, so the registry calls FlushUpdate only on a tick after
 // a setter changed the entity instead of on every tick. Wrapper types that
-// embed *SyncedProjectile inherit this. A wrapper that overrides FlushUpdate to
+// embed *SyncedDeputy inherit this. A wrapper that overrides FlushUpdate to
 // send or prepare anything the setters do not report must also override
 // BindDirtyHandle to return false, which keeps the registry calling
 // FlushUpdate every tick.
-func (s *SyncedProjectile) BindDirtyHandle(h *golem.DirtyHandle) bool {
+func (s *SyncedDeputy) BindDirtyHandle(h *golem.DirtyHandle) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.golem_dirtyHandle = h
@@ -97,17 +94,17 @@ func (s *SyncedProjectile) BindDirtyHandle(h *golem.DirtyHandle) bool {
 
 // golem_markDirty records changed fields and tells the registry about the
 // first ones since a flush. The caller holds s.mu.
-func (s *SyncedProjectile) golem_markDirty(mask uint64) {
+func (s *SyncedDeputy) golem_markDirty(mask uint64) {
 	if s.dirty == 0 && s.golem_dirtyHandle != nil {
 		s.golem_dirtyHandle.Mark()
 	}
 	s.dirty |= mask
 }
 
-func (s *SyncedProjectile) TypeName() string { return "Projectile" }
+func (s *SyncedDeputy) TypeName() string { return "Deputy" }
 
 // StateRevision returns the current entity state revision used to reject stale updates.
-func (s *SyncedProjectile) StateRevision() uint64 {
+func (s *SyncedDeputy) StateRevision() uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.revision
@@ -116,38 +113,38 @@ func (s *SyncedProjectile) StateRevision() uint64 {
 // BumpStateRevision advances the state revision without marking any field
 // dirty. golem.Server.SetOwner calls it on an owner change so the next owner
 // or public full state outranks records serialized for the previous view.
-func (s *SyncedProjectile) BumpStateRevision() {
+func (s *SyncedDeputy) BumpStateRevision() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.revision++
 }
 
 // IsGlobal reports whether this entity bypasses field-of-interest checks.
-func (s *SyncedProjectile) IsGlobal() bool { return false }
+func (s *SyncedDeputy) IsGlobal() bool { return false }
 
 // IsPersistent reports whether this entity type is included in world snapshots.
-func (s *SyncedProjectile) IsPersistent() bool { return false }
+func (s *SyncedDeputy) IsPersistent() bool { return false }
 
 // Position returns the entity's current 2D world-space coordinates.
-func (s *SyncedProjectile) Position() (float32, float32) {
+func (s *SyncedDeputy) Position() (float32, float32) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.posX, s.posY
 }
 
 // SetPosition updates the entity's 2D world-space coordinates.
-func (s *SyncedProjectile) SetPosition(x, y float32) {
+func (s *SyncedDeputy) SetPosition(x, y float32) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	changed := false
 	if s.posX != x {
 		s.posX = x
-		s.golem_markDirty(projectileFieldPosX)
+		s.golem_markDirty(deputyFieldPosX)
 		changed = true
 	}
 	if s.posY != y {
 		s.posY = y
-		s.golem_markDirty(projectileFieldPosY)
+		s.golem_markDirty(deputyFieldPosY)
 		changed = true
 	}
 	if changed {
@@ -155,92 +152,73 @@ func (s *SyncedProjectile) SetPosition(x, y float32) {
 	}
 }
 
-// GetSyncedProjectile returns the underlying synced entity. Wrapper structs that
-// embed *SyncedProjectile promote this method automatically, allowing the
+// GetSyncedDeputy returns the underlying synced entity. Wrapper structs that
+// embed *SyncedDeputy promote this method automatically, allowing the
 // CommandRouter to extract the synced type from either a bare or wrapped entity.
-func (s *SyncedProjectile) GetSyncedProjectile() *SyncedProjectile { return s }
+func (s *SyncedDeputy) GetSyncedDeputy() *SyncedDeputy { return s }
 
-func (s *SyncedProjectile) Source() int64 {
+func (s *SyncedDeputy) Hp() int32 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.source
+	return s.hp
 }
 
-func (s *SyncedProjectile) SetSource(v int64) {
+func (s *SyncedDeputy) SetHp(v int32) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.source != v {
-		s.source = v
-		s.golem_markDirty(projectileFieldSource)
+	if s.hp != v {
+		s.hp = v
+		s.golem_markDirty(deputyFieldHp)
 		s.revision++
 	}
 }
 
-func (s *SyncedProjectile) Vx() float32 {
+func (s *SyncedDeputy) Life() int32 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.vx
+	return s.life
 }
 
-func (s *SyncedProjectile) SetVx(v float32) {
+func (s *SyncedDeputy) SetLife(v int32) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.vx != v {
-		s.vx = v
-		s.golem_markDirty(projectileFieldVx)
-		s.revision++
-	}
-}
-
-func (s *SyncedProjectile) Vy() float32 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.vy
-}
-
-func (s *SyncedProjectile) SetVy(v float32) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.vy != v {
-		s.vy = v
-		s.golem_markDirty(projectileFieldVy)
+	if s.life != v {
+		s.life = v
+		s.golem_markDirty(deputyFieldLife)
 		s.revision++
 	}
 }
 
 // LastFlushMask returns the field mask captured by the most recent FlushDelta.
-func (s *SyncedProjectile) LastFlushMask() uint64 {
+func (s *SyncedDeputy) LastFlushMask() uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.lastFlushMask
 }
 
 // deltaFromMaskLocked builds a delta for mask using current values.
-func (s *SyncedProjectile) deltaFromMaskLocked(mask uint64) *ProjectileDelta {
+func (s *SyncedDeputy) deltaFromMaskLocked(mask uint64) *DeputyDelta {
 	if mask == 0 {
 		return nil
 	}
-	d := &ProjectileDelta{EntityId: s.entityID, Revision: s.revision}
-	if mask&projectileFieldPosX != 0 {
+	d := &DeputyDelta{EntityId: s.entityID, Revision: s.revision}
+	if mask&deputyFieldPosX != 0 {
 		d.PosX = pb.Float32(s.posX)
 	}
-	if mask&projectileFieldPosY != 0 {
+	if mask&deputyFieldPosY != 0 {
 		d.PosY = pb.Float32(s.posY)
 	}
-	if mask&projectileFieldSource != 0 {
-		d.Source = pb.Int64(s.source)
+	if mask&deputyFieldHp != 0 {
+		d.Hp = pb.Int32(s.hp)
 	}
-	if mask&projectileFieldVx != 0 {
-		d.Vx = pb.Float32(s.vx)
-	}
-	if mask&projectileFieldVy != 0 {
-		d.Vy = pb.Float32(s.vy)
+	if mask&deputyFieldLife != 0 {
+		d.Life = pb.Int32(s.life)
 	}
 	return d
 }
 
 // FlushDelta returns and clears the fields changed since the previous flush.
-func (s *SyncedProjectile) FlushDelta() *ProjectileDelta {
+func (s *SyncedDeputy) FlushDelta() *DeputyDelta {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	mask := s.dirty
@@ -250,33 +228,32 @@ func (s *SyncedProjectile) FlushDelta() *ProjectileDelta {
 	return d
 }
 
-func (s *SyncedProjectile) FullState() *ProjectileState {
+func (s *SyncedDeputy) FullState() *DeputyState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return &ProjectileState{
+	return &DeputyState{
 		EntityId: s.entityID,
 		PosX:     s.posX,
 		PosY:     s.posY,
 		Revision: s.revision,
-		Source:   s.source,
-		Vx:       s.vx,
-		Vy:       s.vy,
+		Hp:       s.hp,
+		Life:     s.life,
 	}
 }
 
-func (s *SyncedProjectile) FlushUpdate() ([]byte, error) {
+func (s *SyncedDeputy) FlushUpdate() ([]byte, error) {
 	d := s.FlushDelta()
 	if d == nil {
 		return nil, nil
 	}
 	msg := &EntityUpdate{
-		Payload: &EntityUpdate_ProjectileDelta{ProjectileDelta: d},
+		Payload: &EntityUpdate_DeputyDelta{DeputyDelta: d},
 	}
 	return msg.Marshal(), nil
 }
 
 // MarshalDeltaMask returns an EntityUpdate delta for the current values in mask.
-func (s *SyncedProjectile) MarshalDeltaMask(mask uint64) ([]byte, error) {
+func (s *SyncedDeputy) MarshalDeltaMask(mask uint64) ([]byte, error) {
 	s.mu.Lock()
 	d := s.deltaFromMaskLocked(mask)
 	s.mu.Unlock()
@@ -284,13 +261,13 @@ func (s *SyncedProjectile) MarshalDeltaMask(mask uint64) ([]byte, error) {
 		return nil, nil
 	}
 	msg := &EntityUpdate{
-		Payload: &EntityUpdate_ProjectileDelta{ProjectileDelta: d},
+		Payload: &EntityUpdate_DeputyDelta{DeputyDelta: d},
 	}
 	return msg.Marshal(), nil
 }
 
 // MarshalCompactDeltaMask returns a compact datagram record for current values in mask.
-func (s *SyncedProjectile) MarshalCompactDeltaMask(mask uint64) ([]byte, error) {
+func (s *SyncedDeputy) MarshalCompactDeltaMask(mask uint64) ([]byte, error) {
 	s.mu.Lock()
 	d := s.deltaFromMaskLocked(mask)
 	entityID := s.entityID
@@ -309,26 +286,25 @@ func (s *SyncedProjectile) MarshalCompactDeltaMask(mask uint64) ([]byte, error) 
 	return w.Finish(), nil
 }
 
-func (s *SyncedProjectile) FullUpdate() ([]byte, error) {
+func (s *SyncedDeputy) FullUpdate() ([]byte, error) {
 	st := s.FullState()
 	msg := &EntityUpdate{
-		Payload: &EntityUpdate_ProjectileState{ProjectileState: st},
+		Payload: &EntityUpdate_DeputyState{DeputyState: st},
 	}
 	return msg.Marshal(), nil
 }
 
 // ApplyState sets all entity fields from a full state snapshot, clearing dirty bits.
 // Used by RestoreEntity to hydrate entities loaded from a snapshot file.
-func (s *SyncedProjectile) ApplyState(st *ProjectileState) {
+func (s *SyncedDeputy) ApplyState(st *DeputyState) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.entityID = st.EntityId
 	s.posX = st.PosX
 	s.posY = st.PosY
 	s.revision = st.Revision
-	s.source = st.Source
-	s.vx = st.Vx
-	s.vy = st.Vy
+	s.hp = st.Hp
+	s.life = st.Life
 	s.dirty = 0
 	s.lastFlushMask = 0
 }

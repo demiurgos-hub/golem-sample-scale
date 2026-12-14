@@ -32,28 +32,30 @@ type pendingResync struct {
 
 // EntityManager manages synced entities and dispatches incoming EntityUpdate messages.
 type EntityManager struct {
-	entities          map[int64]SyncedEntity
-	lastRevisions     map[int64]uint64
-	heldCompact       map[int64][][]byte // compact records that arrived before their entity's spawn
-	heldOrder         []int64            // IDs with held records, in the order their first record was held
-	heldCount         int
-	clearEpoch        uint64 // advanced by Clear so a callback that clears stops a replay
-	pendingResync     map[int64]pendingResync
-	onSpawn           func(SyncedEntity)
-	onUpdate          func(SyncedEntity)
-	onRemove          func(int64)
-	onResync          func(int64)
-	characterFactory  func(int64) CharacterClientEntity
-	projectileFactory func(int64) ProjectileClientEntity
+	entities      map[int64]SyncedEntity
+	lastRevisions map[int64]uint64
+	heldCompact   map[int64][][]byte // compact records that arrived before their entity's spawn
+	heldOrder     []int64            // IDs with held records, in the order their first record was held
+	heldCount     int
+	clearEpoch    uint64 // advanced by Clear so a callback that clears stops a replay
+	pendingResync map[int64]pendingResync
+	onSpawn       func(SyncedEntity)
+	onUpdate      func(SyncedEntity)
+	onRemove      func(int64)
+	onResync      func(int64)
+	deputyFactory func(int64) DeputyClientEntity
+	outlawFactory func(int64) OutlawClientEntity
+	playerFactory func(int64) PlayerClientEntity
 }
 
 // NewEntityManager creates an EntityManager with default generated entity factories.
 func NewEntityManager() *EntityManager {
 	return &EntityManager{
-		entities:          make(map[int64]SyncedEntity),
-		lastRevisions:     make(map[int64]uint64),
-		characterFactory:  func(id int64) CharacterClientEntity { return NewSyncedCharacter(id) },
-		projectileFactory: func(id int64) ProjectileClientEntity { return NewSyncedProjectile(id) },
+		entities:      make(map[int64]SyncedEntity),
+		lastRevisions: make(map[int64]uint64),
+		deputyFactory: func(id int64) DeputyClientEntity { return NewSyncedDeputy(id) },
+		outlawFactory: func(id int64) OutlawClientEntity { return NewSyncedOutlaw(id) },
+		playerFactory: func(id int64) PlayerClientEntity { return NewSyncedPlayer(id) },
 	}
 }
 
@@ -108,22 +110,31 @@ func (m *EntityManager) Clear() {
 	clear(m.pendingResync)
 }
 
-// RegisterCharacter registers a custom factory for Character entities.
-func (m *EntityManager) RegisterCharacter(factory func(int64) CharacterClientEntity) {
+// RegisterDeputy registers a custom factory for Deputy entities.
+func (m *EntityManager) RegisterDeputy(factory func(int64) DeputyClientEntity) {
 	if factory == nil {
-		m.characterFactory = func(id int64) CharacterClientEntity { return NewSyncedCharacter(id) }
+		m.deputyFactory = func(id int64) DeputyClientEntity { return NewSyncedDeputy(id) }
 		return
 	}
-	m.characterFactory = factory
+	m.deputyFactory = factory
 }
 
-// RegisterProjectile registers a custom factory for Projectile entities.
-func (m *EntityManager) RegisterProjectile(factory func(int64) ProjectileClientEntity) {
+// RegisterOutlaw registers a custom factory for Outlaw entities.
+func (m *EntityManager) RegisterOutlaw(factory func(int64) OutlawClientEntity) {
 	if factory == nil {
-		m.projectileFactory = func(id int64) ProjectileClientEntity { return NewSyncedProjectile(id) }
+		m.outlawFactory = func(id int64) OutlawClientEntity { return NewSyncedOutlaw(id) }
 		return
 	}
-	m.projectileFactory = factory
+	m.outlawFactory = factory
+}
+
+// RegisterPlayer registers a custom factory for Player entities.
+func (m *EntityManager) RegisterPlayer(factory func(int64) PlayerClientEntity) {
+	if factory == nil {
+		m.playerFactory = func(id int64) PlayerClientEntity { return NewSyncedPlayer(id) }
+		return
+	}
+	m.playerFactory = factory
 }
 
 // ApplyUpdate processes a decoded EntityUpdate from the server.
@@ -139,14 +150,18 @@ func (m *EntityManager) ApplyEntityUpdate(update *EntityUpdate) {
 		return
 	}
 	switch p := update.Payload.(type) {
-	case *EntityUpdate_CharacterState:
-		m.applyStateCharacter(p.CharacterState)
-	case *EntityUpdate_CharacterDelta:
-		m.applyDeltaCharacter(p.CharacterDelta)
-	case *EntityUpdate_ProjectileState:
-		m.applyStateProjectile(p.ProjectileState)
-	case *EntityUpdate_ProjectileDelta:
-		m.applyDeltaProjectile(p.ProjectileDelta)
+	case *EntityUpdate_DeputyState:
+		m.applyStateDeputy(p.DeputyState)
+	case *EntityUpdate_DeputyDelta:
+		m.applyDeltaDeputy(p.DeputyDelta)
+	case *EntityUpdate_OutlawState:
+		m.applyStateOutlaw(p.OutlawState)
+	case *EntityUpdate_OutlawDelta:
+		m.applyDeltaOutlaw(p.OutlawDelta)
+	case *EntityUpdate_PlayerState:
+		m.applyStatePlayer(p.PlayerState)
+	case *EntityUpdate_PlayerDelta:
+		m.applyDeltaPlayer(p.PlayerDelta)
 	case *EntityUpdate_EntityRemoved:
 		if p.EntityRemoved == nil {
 			return
@@ -182,22 +197,30 @@ func (m *EntityManager) ApplyCompactUpdate(frame []byte) {
 	}
 	body := r.Remaining()
 	switch entity.(type) {
-	case CharacterClientEntity:
-		d := &CharacterDelta{}
+	case DeputyClientEntity:
+		d := &DeputyDelta{}
 		if err := d.Unmarshal(body); err != nil {
 			return
 		}
 		d.EntityId = id
 		d.Revision = revision
-		m.applyDeltaCharacter(d)
-	case ProjectileClientEntity:
-		d := &ProjectileDelta{}
+		m.applyDeltaDeputy(d)
+	case OutlawClientEntity:
+		d := &OutlawDelta{}
 		if err := d.Unmarshal(body); err != nil {
 			return
 		}
 		d.EntityId = id
 		d.Revision = revision
-		m.applyDeltaProjectile(d)
+		m.applyDeltaOutlaw(d)
+	case PlayerClientEntity:
+		d := &PlayerDelta{}
+		if err := d.Unmarshal(body); err != nil {
+			return
+		}
+		d.EntityId = id
+		d.Revision = revision
+		m.applyDeltaPlayer(d)
 	}
 }
 
@@ -324,7 +347,7 @@ func (m *EntityManager) isStale(entityID int64, revision uint64) bool {
 	return ok && revision < last
 }
 
-func (m *EntityManager) applyStateCharacter(st *CharacterState) {
+func (m *EntityManager) applyStateDeputy(st *DeputyState) {
 	if st == nil {
 		return
 	}
@@ -334,10 +357,10 @@ func (m *EntityManager) applyStateCharacter(st *CharacterState) {
 		m.staleFullState(id)
 		return
 	}
-	entity, ok := m.entities[id].(CharacterClientEntity)
+	entity, ok := m.entities[id].(DeputyClientEntity)
 	isNew := !ok
 	if isNew {
-		entity = m.characterFactory(id)
+		entity = m.deputyFactory(id)
 		m.entities[id] = entity
 	}
 	entity.ApplyState(st)
@@ -361,7 +384,7 @@ func (m *EntityManager) applyStateCharacter(st *CharacterState) {
 	}
 }
 
-func (m *EntityManager) applyDeltaCharacter(d *CharacterDelta) {
+func (m *EntityManager) applyDeltaDeputy(d *DeputyDelta) {
 	if d == nil {
 		return
 	}
@@ -370,7 +393,7 @@ func (m *EntityManager) applyDeltaCharacter(d *CharacterDelta) {
 	if m.isStale(id, revision) {
 		return
 	}
-	entity, ok := m.entities[id].(CharacterClientEntity)
+	entity, ok := m.entities[id].(DeputyClientEntity)
 	if !ok {
 		return
 	}
@@ -381,7 +404,7 @@ func (m *EntityManager) applyDeltaCharacter(d *CharacterDelta) {
 	}
 }
 
-func (m *EntityManager) applyStateProjectile(st *ProjectileState) {
+func (m *EntityManager) applyStateOutlaw(st *OutlawState) {
 	if st == nil {
 		return
 	}
@@ -391,10 +414,10 @@ func (m *EntityManager) applyStateProjectile(st *ProjectileState) {
 		m.staleFullState(id)
 		return
 	}
-	entity, ok := m.entities[id].(ProjectileClientEntity)
+	entity, ok := m.entities[id].(OutlawClientEntity)
 	isNew := !ok
 	if isNew {
-		entity = m.projectileFactory(id)
+		entity = m.outlawFactory(id)
 		m.entities[id] = entity
 	}
 	entity.ApplyState(st)
@@ -418,7 +441,7 @@ func (m *EntityManager) applyStateProjectile(st *ProjectileState) {
 	}
 }
 
-func (m *EntityManager) applyDeltaProjectile(d *ProjectileDelta) {
+func (m *EntityManager) applyDeltaOutlaw(d *OutlawDelta) {
 	if d == nil {
 		return
 	}
@@ -427,7 +450,64 @@ func (m *EntityManager) applyDeltaProjectile(d *ProjectileDelta) {
 	if m.isStale(id, revision) {
 		return
 	}
-	entity, ok := m.entities[id].(ProjectileClientEntity)
+	entity, ok := m.entities[id].(OutlawClientEntity)
+	if !ok {
+		return
+	}
+	entity.ApplyDelta(d)
+	m.lastRevisions[id] = revision
+	if m.onUpdate != nil {
+		m.onUpdate(entity)
+	}
+}
+
+func (m *EntityManager) applyStatePlayer(st *PlayerState) {
+	if st == nil {
+		return
+	}
+	id := st.EntityId
+	revision := st.Revision
+	if m.isStale(id, revision) {
+		m.staleFullState(id)
+		return
+	}
+	entity, ok := m.entities[id].(PlayerClientEntity)
+	isNew := !ok
+	if isNew {
+		entity = m.playerFactory(id)
+		m.entities[id] = entity
+	}
+	entity.ApplyState(st)
+	m.lastRevisions[id] = revision
+	m.appliedFullState(id, revision)
+	if isNew {
+		epoch := m.clearEpoch
+		if lifecycle, ok := entity.(golemclient.EntityLifecycle); ok {
+			lifecycle.OnSpawn()
+		}
+		if m.onSpawn != nil {
+			m.onSpawn(entity)
+		}
+		if m.clearEpoch == epoch {
+			m.replayHeldCompact(id)
+		}
+		return
+	}
+	if m.onUpdate != nil {
+		m.onUpdate(entity)
+	}
+}
+
+func (m *EntityManager) applyDeltaPlayer(d *PlayerDelta) {
+	if d == nil {
+		return
+	}
+	id := d.EntityId
+	revision := d.Revision
+	if m.isStale(id, revision) {
+		return
+	}
+	entity, ok := m.entities[id].(PlayerClientEntity)
 	if !ok {
 		return
 	}

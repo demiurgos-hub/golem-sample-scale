@@ -1,8 +1,8 @@
 package game
 
 import (
-	s "golem-sample-scale/internal/generated/server"
 	"math"
+	"slices"
 )
 
 // Shapes track a conservative neighbourhood. Include the maximum
@@ -55,17 +55,7 @@ func (g *Game) act(a *actor, k int) {
 		g.hit(a, b, Restore)
 		g.stats.Heals++
 	case Shoot:
-		dir := b.pos.Sub(a.pos).Unit()
-		if dir == (V{}) {
-			dir.X = 1
-		}
-		x, y := a.pos.Wire()
-		e := s.NewSyncedProjectile(x, y, a.EntityID(), float32(dir.X), float32(dir.Y))
-		if err := g.rt.Server.CreateEntity(e); err != nil {
-			return
-		}
-		g.shots = append(g.shots, &shot{e, a.pos, dir, Range})
-		g.stats.Fired++
+		g.launch(a, b.pos)
 	}
 	a.ready[k] = g.after(cooldown[k])
 }
@@ -96,9 +86,36 @@ func (g *Game) hit(src, b *actor, amount int32) {
 }
 
 type shot struct {
-	*s.SyncedProjectile
-	pos, dir V
-	left     float64
+	id, source int64
+	pos, dir   V
+	left       float64
+	recipients []int64
+}
+
+func (g *Game) launch(a *actor, target V) {
+	dir := target.Sub(a.pos).Unit()
+	if dir == (V{}) {
+		dir.X = 1
+	}
+	// Freeze the audience at launch. A later stop must reach the same
+	// observers even if the shooter moves out of view or disconnects.
+	recipients := g.rt.Server.SessionsKnowing(a.EntityID())
+	if !slices.Contains(recipients, a.session) {
+		recipients = append(recipients, a.session)
+	}
+	g.nextShotID++
+	g.shots = append(g.shots, shot{
+		id: g.nextShotID, source: a.EntityID(), pos: a.pos, dir: dir,
+		left: Range, recipients: recipients,
+	})
+	g.stats.Fired++
+
+	// Positions and velocities are in Golem world units, duration in seconds.
+	x, y := a.pos.Wire()
+	vx, vy := dir.Mul(ShotSpeed).Wire()
+	for _, id := range recipients {
+		_ = g.rt.Events.SendShotLaunched(id, g.nextShotID, x, y, vx, vy, float32(Range)/ShotSpeed)
+	}
 }
 
 // First intersection of the relative segment with a circle at the origin.
@@ -116,7 +133,8 @@ func entry(a, d V) float64 {
 }
 func (g *Game) fly() {
 	keep := g.shots[:0]
-	for _, p := range g.shots {
+	for i := range g.shots {
+		p := &g.shots[i]
 		length := min(p.left, ShotSpeed/float64(g.hz))
 		d := p.dir.Mul(length)
 		end := p.pos.Add(d)
@@ -132,18 +150,25 @@ func (g *Game) fly() {
 				first, victim = t, b
 			}
 		}
-		p.left -= length
-		if victim != nil {
-			g.hit(g.actors[p.Source()], victim, -ShotDamage)
-			g.stats.Hits++
-		}
-		if first <= 1 || p.left < 1e-8 || !g.Open(end) {
-			g.rt.Server.DeleteEntity(p.EntityID())
+		if first <= 1 || !g.Open(end) {
+			x, y := p.pos.Add(d.Mul(min(first, 1))).Wire()
+			for _, id := range p.recipients {
+				if g.players[id] != nil {
+					_ = g.rt.Events.SendShotStopped(id, p.id, x, y)
+				}
+			}
+			if victim != nil {
+				g.hit(g.actors[p.source], victim, -ShotDamage)
+				g.stats.Hits++
+			}
 			continue
 		}
+		p.left -= length
+		if p.left < 1e-8 {
+			continue // Clients expire at max duration without a stop event.
+		}
 		p.pos = end
-		p.SetPosition(end.Wire())
-		keep = append(keep, p)
+		keep = append(keep, *p)
 	}
 	clear(g.shots[len(keep):])
 	g.shots = keep

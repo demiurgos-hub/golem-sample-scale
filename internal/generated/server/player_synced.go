@@ -8,27 +8,25 @@ import (
 	"github.com/demiurgos-hub/golem-engine/golem/pb"
 )
 
-var _ golem.Entity = (*SyncedCharacter)(nil)
-var _ golem.OwnerScopedEntity = (*SyncedCharacter)(nil)
+var _ golem.Entity = (*SyncedPlayer)(nil)
+var _ golem.OwnerScopedEntity = (*SyncedPlayer)(nil)
 
-// --- Character ---
+// --- Player ---
 
 const (
-	characterFieldPosX     uint64 = 1 << 0
-	characterFieldPosY     uint64 = 1 << 1
-	characterFieldKind     uint64 = 1 << 2
-	characterFieldHp       uint64 = 1 << 3
-	characterFieldSelf     uint64 = 1 << 4
-	characterFieldLife     uint64 = 1 << 5
-	characterOwnerOnlyMask uint64 = 0 | characterFieldSelf
+	playerFieldPosX     uint64 = 1 << 0
+	playerFieldPosY     uint64 = 1 << 1
+	playerFieldHp       uint64 = 1 << 2
+	playerFieldSelf     uint64 = 1 << 3
+	playerFieldLife     uint64 = 1 << 4
+	playerOwnerOnlyMask uint64 = 0 | playerFieldSelf
 )
 
-type SyncedCharacter struct {
+type SyncedPlayer struct {
 	mu            sync.Mutex
 	entityID      int64
 	posX          float32
 	posY          float32
-	kind          int32
 	hp            int32
 	self          bool
 	life          int32
@@ -43,14 +41,13 @@ type SyncedCharacter struct {
 	srv *golem.Server
 }
 
-func NewSyncedCharacter(posX float32, posY float32, kind int32, hp int32, self bool, life int32, entityID ...int64) *SyncedCharacter {
+func NewSyncedPlayer(posX float32, posY float32, hp int32, self bool, life int32, entityID ...int64) *SyncedPlayer {
 	// The parameters are named after the vars, so the body uses only names
 	// with an underscore, which SnakeToCamel never emits, and no predeclared
 	// identifier (a var may be named len, nil or int64).
-	_s := &SyncedCharacter{
+	_s := &SyncedPlayer{
 		posX: posX,
 		posY: posY,
-		kind: kind,
 		hp:   hp,
 		self: self,
 		life: life,
@@ -62,11 +59,11 @@ func NewSyncedCharacter(posX float32, posY float32, kind int32, hp int32, self b
 	return _s
 }
 
-func (s *SyncedCharacter) EntityID() int64 { return s.entityID }
+func (s *SyncedPlayer) EntityID() int64 { return s.entityID }
 
 // SetEntityID assigns the entity's ID. Called by golem.Server.CreateEntity when
 // the entity was constructed without an explicit ID.
-func (s *SyncedCharacter) SetEntityID(id int64) {
+func (s *SyncedPlayer) SetEntityID(id int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.entityID = id
@@ -74,26 +71,26 @@ func (s *SyncedCharacter) SetEntityID(id int64) {
 
 // BindServer stores the owning server. Called by golem.Server.CreateEntity after
 // ID assignment and before registry insertion so OnSpawn can use Server().
-// Wrapper types that embed *SyncedCharacter inherit this method.
-func (s *SyncedCharacter) BindServer(srv *golem.Server) {
+// Wrapper types that embed *SyncedPlayer inherit this method.
+func (s *SyncedPlayer) BindServer(srv *golem.Server) {
 	s.srv = srv
 }
 
 // Server returns the owning *golem.Server, or nil if the entity has not yet
-// been registered via CreateEntity. Wrapper types that embed *SyncedCharacter
+// been registered via CreateEntity. Wrapper types that embed *SyncedPlayer
 // inherit this accessor.
-func (s *SyncedCharacter) Server() *golem.Server {
+func (s *SyncedPlayer) Server() *golem.Server {
 	return s.srv
 }
 
 // BindDirtyHandle is called by the registry when the entity is published. It
 // accepts the handle, so the registry calls FlushUpdate only on a tick after
 // a setter changed the entity instead of on every tick. Wrapper types that
-// embed *SyncedCharacter inherit this. A wrapper that overrides FlushUpdate to
+// embed *SyncedPlayer inherit this. A wrapper that overrides FlushUpdate to
 // send or prepare anything the setters do not report must also override
 // BindDirtyHandle to return false, which keeps the registry calling
 // FlushUpdate every tick.
-func (s *SyncedCharacter) BindDirtyHandle(h *golem.DirtyHandle) bool {
+func (s *SyncedPlayer) BindDirtyHandle(h *golem.DirtyHandle) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.golem_dirtyHandle = h
@@ -102,17 +99,17 @@ func (s *SyncedCharacter) BindDirtyHandle(h *golem.DirtyHandle) bool {
 
 // golem_markDirty records changed fields and tells the registry about the
 // first ones since a flush. The caller holds s.mu.
-func (s *SyncedCharacter) golem_markDirty(mask uint64) {
+func (s *SyncedPlayer) golem_markDirty(mask uint64) {
 	if s.dirty == 0 && s.golem_dirtyHandle != nil {
 		s.golem_dirtyHandle.Mark()
 	}
 	s.dirty |= mask
 }
 
-func (s *SyncedCharacter) TypeName() string { return "Character" }
+func (s *SyncedPlayer) TypeName() string { return "Player" }
 
 // StateRevision returns the current entity state revision used to reject stale updates.
-func (s *SyncedCharacter) StateRevision() uint64 {
+func (s *SyncedPlayer) StateRevision() uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.revision
@@ -121,38 +118,38 @@ func (s *SyncedCharacter) StateRevision() uint64 {
 // BumpStateRevision advances the state revision without marking any field
 // dirty. golem.Server.SetOwner calls it on an owner change so the next owner
 // or public full state outranks records serialized for the previous view.
-func (s *SyncedCharacter) BumpStateRevision() {
+func (s *SyncedPlayer) BumpStateRevision() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.revision++
 }
 
 // IsGlobal reports whether this entity bypasses field-of-interest checks.
-func (s *SyncedCharacter) IsGlobal() bool { return false }
+func (s *SyncedPlayer) IsGlobal() bool { return false }
 
 // IsPersistent reports whether this entity type is included in world snapshots.
-func (s *SyncedCharacter) IsPersistent() bool { return false }
+func (s *SyncedPlayer) IsPersistent() bool { return false }
 
 // Position returns the entity's current 2D world-space coordinates.
-func (s *SyncedCharacter) Position() (float32, float32) {
+func (s *SyncedPlayer) Position() (float32, float32) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.posX, s.posY
 }
 
 // SetPosition updates the entity's 2D world-space coordinates.
-func (s *SyncedCharacter) SetPosition(x, y float32) {
+func (s *SyncedPlayer) SetPosition(x, y float32) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	changed := false
 	if s.posX != x {
 		s.posX = x
-		s.golem_markDirty(characterFieldPosX)
+		s.golem_markDirty(playerFieldPosX)
 		changed = true
 	}
 	if s.posY != y {
 		s.posY = y
-		s.golem_markDirty(characterFieldPosY)
+		s.golem_markDirty(playerFieldPosY)
 		changed = true
 	}
 	if changed {
@@ -160,111 +157,92 @@ func (s *SyncedCharacter) SetPosition(x, y float32) {
 	}
 }
 
-// GetSyncedCharacter returns the underlying synced entity. Wrapper structs that
-// embed *SyncedCharacter promote this method automatically, allowing the
+// GetSyncedPlayer returns the underlying synced entity. Wrapper structs that
+// embed *SyncedPlayer promote this method automatically, allowing the
 // CommandRouter to extract the synced type from either a bare or wrapped entity.
-func (s *SyncedCharacter) GetSyncedCharacter() *SyncedCharacter { return s }
+func (s *SyncedPlayer) GetSyncedPlayer() *SyncedPlayer { return s }
 
-func (s *SyncedCharacter) Kind() int32 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.kind
-}
-
-func (s *SyncedCharacter) SetKind(v int32) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.kind != v {
-		s.kind = v
-		s.golem_markDirty(characterFieldKind)
-		s.revision++
-	}
-}
-
-func (s *SyncedCharacter) Hp() int32 {
+func (s *SyncedPlayer) Hp() int32 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.hp
 }
 
-func (s *SyncedCharacter) SetHp(v int32) {
+func (s *SyncedPlayer) SetHp(v int32) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.hp != v {
 		s.hp = v
-		s.golem_markDirty(characterFieldHp)
+		s.golem_markDirty(playerFieldHp)
 		s.revision++
 	}
 }
 
-func (s *SyncedCharacter) Self() bool {
+func (s *SyncedPlayer) Self() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.self
 }
 
-func (s *SyncedCharacter) SetSelf(v bool) {
+func (s *SyncedPlayer) SetSelf(v bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.self != v {
 		s.self = v
-		s.golem_markDirty(characterFieldSelf)
+		s.golem_markDirty(playerFieldSelf)
 		s.revision++
 	}
 }
 
-func (s *SyncedCharacter) Life() int32 {
+func (s *SyncedPlayer) Life() int32 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.life
 }
 
-func (s *SyncedCharacter) SetLife(v int32) {
+func (s *SyncedPlayer) SetLife(v int32) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.life != v {
 		s.life = v
-		s.golem_markDirty(characterFieldLife)
+		s.golem_markDirty(playerFieldLife)
 		s.revision++
 	}
 }
 
 // LastFlushMask returns the field mask captured by the most recent FlushDelta.
-func (s *SyncedCharacter) LastFlushMask() uint64 {
+func (s *SyncedPlayer) LastFlushMask() uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.lastFlushMask
 }
 
 // deltaFromMaskLocked builds a delta for mask using current values.
-func (s *SyncedCharacter) deltaFromMaskLocked(mask uint64) *CharacterDelta {
+func (s *SyncedPlayer) deltaFromMaskLocked(mask uint64) *PlayerDelta {
 	if mask == 0 {
 		return nil
 	}
-	d := &CharacterDelta{EntityId: s.entityID, Revision: s.revision}
-	if mask&characterFieldPosX != 0 {
+	d := &PlayerDelta{EntityId: s.entityID, Revision: s.revision}
+	if mask&playerFieldPosX != 0 {
 		d.PosX = pb.Float32(s.posX)
 	}
-	if mask&characterFieldPosY != 0 {
+	if mask&playerFieldPosY != 0 {
 		d.PosY = pb.Float32(s.posY)
 	}
-	if mask&characterFieldKind != 0 {
-		d.Kind = pb.Int32(s.kind)
-	}
-	if mask&characterFieldHp != 0 {
+	if mask&playerFieldHp != 0 {
 		d.Hp = pb.Int32(s.hp)
 	}
-	if mask&characterFieldSelf != 0 {
+	if mask&playerFieldSelf != 0 {
 		d.Self = pb.Bool(s.self)
 	}
-	if mask&characterFieldLife != 0 {
+	if mask&playerFieldLife != 0 {
 		d.Life = pb.Int32(s.life)
 	}
 	return d
 }
 
 // FlushDelta returns and clears the fields changed since the previous flush.
-func (s *SyncedCharacter) FlushDelta() *CharacterDelta {
+func (s *SyncedPlayer) FlushDelta() *PlayerDelta {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	mask := s.dirty
@@ -274,34 +252,33 @@ func (s *SyncedCharacter) FlushDelta() *CharacterDelta {
 	return d
 }
 
-func (s *SyncedCharacter) FullState() *CharacterState {
+func (s *SyncedPlayer) FullState() *PlayerState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return &CharacterState{
+	return &PlayerState{
 		EntityId: s.entityID,
 		PosX:     s.posX,
 		PosY:     s.posY,
 		Revision: s.revision,
-		Kind:     s.kind,
 		Hp:       s.hp,
 		Self:     s.self,
 		Life:     s.life,
 	}
 }
 
-func (s *SyncedCharacter) FlushUpdate() ([]byte, error) {
+func (s *SyncedPlayer) FlushUpdate() ([]byte, error) {
 	d := s.FlushDelta()
 	if d == nil {
 		return nil, nil
 	}
 	msg := &EntityUpdate{
-		Payload: &EntityUpdate_CharacterDelta{CharacterDelta: d},
+		Payload: &EntityUpdate_PlayerDelta{PlayerDelta: d},
 	}
 	return msg.Marshal(), nil
 }
 
 // MarshalDeltaMask returns an EntityUpdate delta for the current values in mask.
-func (s *SyncedCharacter) MarshalDeltaMask(mask uint64) ([]byte, error) {
+func (s *SyncedPlayer) MarshalDeltaMask(mask uint64) ([]byte, error) {
 	s.mu.Lock()
 	d := s.deltaFromMaskLocked(mask)
 	s.mu.Unlock()
@@ -309,13 +286,13 @@ func (s *SyncedCharacter) MarshalDeltaMask(mask uint64) ([]byte, error) {
 		return nil, nil
 	}
 	msg := &EntityUpdate{
-		Payload: &EntityUpdate_CharacterDelta{CharacterDelta: d},
+		Payload: &EntityUpdate_PlayerDelta{PlayerDelta: d},
 	}
 	return msg.Marshal(), nil
 }
 
 // MarshalCompactDeltaMask returns a compact datagram record for current values in mask.
-func (s *SyncedCharacter) MarshalCompactDeltaMask(mask uint64) ([]byte, error) {
+func (s *SyncedPlayer) MarshalCompactDeltaMask(mask uint64) ([]byte, error) {
 	s.mu.Lock()
 	d := s.deltaFromMaskLocked(mask)
 	entityID := s.entityID
@@ -334,10 +311,10 @@ func (s *SyncedCharacter) MarshalCompactDeltaMask(mask uint64) ([]byte, error) {
 	return w.Finish(), nil
 }
 
-func (s *SyncedCharacter) FullUpdate() ([]byte, error) {
+func (s *SyncedPlayer) FullUpdate() ([]byte, error) {
 	st := s.FullState()
 	msg := &EntityUpdate{
-		Payload: &EntityUpdate_CharacterState{CharacterState: st},
+		Payload: &EntityUpdate_PlayerState{PlayerState: st},
 	}
 	return msg.Marshal(), nil
 }
@@ -345,20 +322,19 @@ func (s *SyncedCharacter) FullUpdate() ([]byte, error) {
 // PublicFullUpdate returns a full EntityUpdate with owner-only vars omitted
 // (including sync: once). Used for non-owner replication; FullUpdate remains
 // authoritative for persistence and owner delivery.
-func (s *SyncedCharacter) PublicFullUpdate() ([]byte, error) {
+func (s *SyncedPlayer) PublicFullUpdate() ([]byte, error) {
 	s.mu.Lock()
-	st := &CharacterState{
+	st := &PlayerState{
 		EntityId: s.entityID,
 		PosX:     s.posX,
 		PosY:     s.posY,
 		Revision: s.revision,
-		Kind:     s.kind,
 		Hp:       s.hp,
 		Life:     s.life,
 	}
 	s.mu.Unlock()
 	msg := &EntityUpdate{
-		Payload: &EntityUpdate_CharacterState{CharacterState: st},
+		Payload: &EntityUpdate_PlayerState{PlayerState: st},
 	}
 	return msg.Marshal(), nil
 }
@@ -366,20 +342,19 @@ func (s *SyncedCharacter) PublicFullUpdate() ([]byte, error) {
 // PublicReplicationMask clears owner-only tick bits from mask so non-owners
 // receive redacted deltas. A zero result means no public delta should be sent.
 // Does not call FlushUpdate; callers remarshal from LastFlushMask.
-func (s *SyncedCharacter) PublicReplicationMask(mask uint64) uint64 {
-	return mask &^ characterOwnerOnlyMask
+func (s *SyncedPlayer) PublicReplicationMask(mask uint64) uint64 {
+	return mask &^ playerOwnerOnlyMask
 }
 
 // ApplyState sets all entity fields from a full state snapshot, clearing dirty bits.
 // Used by RestoreEntity to hydrate entities loaded from a snapshot file.
-func (s *SyncedCharacter) ApplyState(st *CharacterState) {
+func (s *SyncedPlayer) ApplyState(st *PlayerState) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.entityID = st.EntityId
 	s.posX = st.PosX
 	s.posY = st.PosY
 	s.revision = st.Revision
-	s.kind = st.Kind
 	s.hp = st.Hp
 	s.self = st.Self
 	s.life = st.Life

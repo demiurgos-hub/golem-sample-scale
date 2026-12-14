@@ -57,7 +57,7 @@ func (g *Game) Populate(outlaws, deputies int) error {
 		}
 		a := makeActor(p, k)
 		a.next = 1 + r.Intn(g.ticks(1.5))
-		if err := g.rt.Server.CreateEntity(a.SyncedCharacter); err != nil {
+		if err := g.rt.Server.CreateEntity(a.actorEntity); err != nil {
 			return err
 		}
 		g.register(a)

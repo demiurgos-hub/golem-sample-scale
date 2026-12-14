@@ -1,0 +1,5 @@
+entity: Deputy
+persistent: false
+vars:
+  hp: { type: int32, tag: 1 }
+  life: { type: int32, tag: 2 }

@@ -35,13 +35,15 @@ Find the **turquoise scarf and white ring**. Deputies wear gold stars, and outla
 
 ## Watch replication in two windows
 
-Open the game in two browser windows and press **I** in each. Each window has its own avatar ID. The player, outlaw, deputy, and projectile counts come from that client's entity manager. The tick rate, median tick time (p50), and 99th-percentile tick time (p99) come from the shared [server metrics](internal/game/metrics.go).
+Open the game in two browser windows and press **I** in each. Each window has its own avatar ID. Both the client and the Golem Inspector list [Player](schemas/entities/player.yaml), [Outlaw](schemas/entities/outlaw.yaml) and [Deputy](schemas/entities/deputy.yaml) separately. All three share the [server simulation](internal/game/game.go) and [Phaser rider view](web/src/views.ts). Only the owning player receives the `self` flag.
+
+**Active trails** counts the projectile visuals in that window. The server tracks its own active shots in `/api/pulse`. The tick rate, median tick time (p50), and 99th-percentile tick time (p99) come from the shared [server metrics](internal/game/metrics.go).
 
 1. Start with both players together. Leave one by the post office and press **−** twice in that window. At **50%** the view spans 64 × 36 tiles, enough to see the field of interest boundary along the road. Zoom changes only the camera.
 2. Walk the other player east along the road. Watch the avatar and the **Players** count in the first window. Once the players are more than **28 tiles** apart, the distant avatar disappears while the road is still in view.
 3. Walk back. Within **24 tiles**, the avatar returns with its current position and health. The four-tile gap keeps entities from repeatedly appearing and disappearing when players move along the boundary.
 
-To try this without NPCs, stop the demo and run `go run ./cmd/server -profile empty` after the client has been built. Reload both windows. The [browser tests](tests/frontier.spec.ts) repeat the same experiment and check what a new player sees when joining while a projectile is in flight.
+To try this without NPCs, stop the demo and run `go run ./cmd/server -profile empty` after the client has been built. Reload both windows. The [browser tests](tests/frontier.spec.ts) repeat the same experiment. They also check that a player who joins mid-flight skips that trail and sees the next nearby launch.
 
 ## Add bot players
 
@@ -74,16 +76,17 @@ Pass the server's HTTP(S) origin to `-server`. Use `-transport websocket` or `-t
 
 ## Follow one press of F
 
-1. **Input.** The [Phaser client](web/src/main.ts) sends an [Input command](schemas/commands/input.yaml) for its own character. It includes the action, movement direction, life number, and sequence number.
+1. **Input.** The [Phaser client](web/src/main.ts) sends an [Input command](schemas/commands/input.yaml) for its own `Player`. It includes the action, movement direction, life number, and sequence number. The server controls outlaws and deputies directly.
 2. **Authority.** The [Go simulation](internal/game/game.go) checks the sender, life, and sequence. [Combat](internal/game/combat.go) checks the cooldown and selects the nearest outlaw in range with a clear line of sight.
-3. **Replication.** The server creates a [Projectile](schemas/entities/projectile.yaml) and checks each step of its flight for a collision. A nearby player who connects during the flight receives its current position. The [Phaser views](web/src/views.ts) draw it until the server removes it.
-4. **Impact.** The server updates the [character's health](schemas/entities/character.yaml) and sends an [Impact event](schemas/events/impact.yaml) to clients that know the victim. Someone arriving later sees the remaining health without replaying the damage number.
+3. **Launch.** The server keeps the shot in `Game.shots` and sends [ShotLaunched](schemas/events/shot_launched.yaml) to the shooter and clients that know the shooter at that moment. The event gives Phaser a temporary shot ID, start position, velocity and maximum duration. Clients animate the trail locally without creating a replicated entity or receiving position updates.
+4. **Flight.** The server checks for collisions each tick. On an early hit it sends [ShotStopped](schemas/events/shot_stopped.yaml) with the shot ID and contact point to the original viewers still connected. At maximum range the trail expires on its own. A client entering the area mid-flight sees only new launches.
+5. **Impact.** The server updates the outlaw's health and sends an [Impact event](schemas/events/impact.yaml) to clients that know the victim. Someone arriving later sees the remaining health without replaying the damage number.
 
 The [map generator](internal/world/map.go) uses seed 42. The [NPC simulation](internal/game/npc.go) assigns deputies to town roads and distributes outlaws around towns, near roads, and across open terrain. Each NPC keeps a home tile. Deputies respawn there after five seconds and outlaws after ten, each with a fresh entity ID.
 
 ## Develop and test
 
-[Golem's configuration](golem.yaml) and the [schemas](schemas/) define the Go server, Go client, JavaScript protocol, and Phaser bindings. After editing a schema, run `go tool golem-bake` to regenerate them. Run these checks from the repository root.
+[Golem's configuration](golem.yaml) and the [schemas](schemas/) define the Go server, Go client, JavaScript protocol, and Phaser bindings. After editing a schema, run `go tool golem-bake` to regenerate them. Rebuild the server, bots and browser client together so they use the same protocol. Run these checks from the repository root.
 
 ```sh
 npm run check
@@ -94,7 +97,7 @@ go build -o bin/ ./cmd/...
 node tests/smoke.mjs
 ```
 
-`npm run check` checks TypeScript and generated code. The network smoke test starts a smaller world with 64 outlaws and eight deputies on port 8127. The browser suite uses ports 8125 and 8126. Install Chromium once for your Playwright version.
+`npm run check` checks TypeScript and generated code. The network smoke test starts a smaller world with 64 outlaws and eight deputies on port 8127. The browser suite uses the `nearby` profile on port 8125 to spawn both players in the same town with NPCs, and `empty` on port 8126 to test movement without NPCs. Install Chromium once for your Playwright version.
 
 ```sh
 npx playwright install chromium

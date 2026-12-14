@@ -1,0 +1,6 @@
+event: ShotStopped
+target: session
+fields:
+  shot_id: { type: int64, tag: 1 }
+  x: { type: float, tag: 2 }
+  y: { type: float, tag: 3 }

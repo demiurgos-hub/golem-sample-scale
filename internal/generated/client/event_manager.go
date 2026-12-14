@@ -3,9 +3,11 @@ package client
 
 // EventManager manages server-to-client events.
 type EventManager struct {
-	entities *EntityManager
-	onImpact func(*ImpactEvent)
-	onNotice func(*NoticeEvent)
+	entities       *EntityManager
+	onImpact       func(*ImpactEvent)
+	onNotice       func(*NoticeEvent)
+	onShotLaunched func(*ShotLaunchedEvent)
+	onShotStopped  func(*ShotStoppedEvent)
 }
 
 // NewEventManager creates an EventManager.
@@ -18,6 +20,12 @@ func (m *EventManager) OnImpact(fn func(*ImpactEvent)) { m.onImpact = fn }
 
 // OnNotice registers a callback for Notice events.
 func (m *EventManager) OnNotice(fn func(*NoticeEvent)) { m.onNotice = fn }
+
+// OnShotLaunched registers a callback for ShotLaunched events.
+func (m *EventManager) OnShotLaunched(fn func(*ShotLaunchedEvent)) { m.onShotLaunched = fn }
+
+// OnShotStopped registers a callback for ShotStopped events.
+func (m *EventManager) OnShotStopped(fn func(*ShotStoppedEvent)) { m.onShotStopped = fn }
 
 // ApplyRaw decodes and dispatches a raw ServerEvent payload.
 func (m *EventManager) ApplyRaw(data []byte) {
@@ -48,6 +56,14 @@ func (m *EventManager) ApplyServerEvent(update *ServerEvent) {
 	case *ServerEvent_NoticeEvent:
 		if m.onNotice != nil {
 			m.onNotice(p.NoticeEvent)
+		}
+	case *ServerEvent_ShotLaunchedEvent:
+		if m.onShotLaunched != nil {
+			m.onShotLaunched(p.ShotLaunchedEvent)
+		}
+	case *ServerEvent_ShotStoppedEvent:
+		if m.onShotStopped != nil {
+			m.onShotStopped(p.ShotStoppedEvent)
 		}
 	}
 }

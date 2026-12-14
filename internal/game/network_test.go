@@ -1,6 +1,7 @@
 package game
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/demiurgos-hub/golem-engine/golem"
@@ -8,6 +9,62 @@ import (
 	s "golem-sample-scale/internal/generated/server"
 	"golem-sample-scale/internal/world"
 )
+
+func TestInspectorActors(t *testing.T) {
+	var names []string
+	for _, e := range s.InspectorSchema().Entities {
+		names = append(names, e.Name)
+		hasSelf := false
+		for _, f := range e.Fields {
+			if f.Name == "kind" {
+				t.Fatal("redundant kind field", e.Name)
+			}
+			if f.Name == "self" {
+				hasSelf = true
+				if !f.OwnerOnly {
+					t.Fatal("public self field", e.Name)
+				}
+			}
+		}
+		if hasSelf != (e.Name == "Player") {
+			t.Fatal("unexpected self field layout", e.Name)
+		}
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"Deputy", "Outlaw", "Player"}) {
+		t.Fatal("unexpected inspector schema", names)
+	}
+}
+
+func TestSnapshotDuringFlight(t *testing.T) {
+	g := arena(t)
+	player := add(t, g, Player, 10.5, 10.5)
+	outlaw := add(t, g, Outlaw, 18.5, 10.5)
+	deputy := add(t, g, Deputy, 14.5, 10.5)
+	g.act(player, Shoot)
+	g.fly()
+	if len(g.shots) != 1 {
+		t.Fatal("expected a shot in flight")
+	}
+	states, err := g.rt.Server.SnapshotAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager := c.NewEntityManager()
+	for _, state := range states {
+		var update c.EntityUpdate
+		if err := update.Unmarshal(state); err != nil {
+			t.Fatal(err)
+		}
+		manager.ApplyEntityUpdate(&update)
+	}
+	_, hasPlayer := manager.GetSynced(player.EntityID()).(*c.SyncedPlayer)
+	_, hasOutlaw := manager.GetSynced(outlaw.EntityID()).(*c.SyncedOutlaw)
+	_, hasDeputy := manager.GetSynced(deputy.EntityID()).(*c.SyncedDeputy)
+	if len(states) != 3 || !hasPlayer || !hasOutlaw || !hasDeputy {
+		t.Fatal("snapshot must contain only the three actors", manager.All())
+	}
+}
 
 func TestGeneratedOwnership(t *testing.T) {
 	g := arena(t)
@@ -24,8 +81,15 @@ func TestGeneratedOwnership(t *testing.T) {
 	if err := g.rt.Commands.Dispatch(91, data); err != nil || a.seq != 1 {
 		t.Fatal("owner command", err)
 	}
+	for _, kind := range []int32{Outlaw, Deputy} {
+		npc := add(t, g, kind, 15, 11)
+		data := c.BuildInputCommand(npc.EntityID(), 0, 1, 0, npc.Life(), 2).Marshal()
+		if err := g.rt.Commands.Dispatch(91, data); err != nil || npc.seq != 0 || a.seq != 1 {
+			t.Fatal("NPC accepted network input", err)
+		}
+	}
 	for i := 2; i <= 10; i++ {
-		g.input(91, a.SyncedCharacter, &s.InputCommand{Seq: int32(i), Dx: float32(i) / 10, Life: 1})
+		g.input(91, a.actorEntity.(*s.SyncedPlayer), &s.InputCommand{Seq: int32(i), Dx: float32(i) / 10, Life: 1})
 	}
 	if a.received != 3 || a.dir.X > .31 {
 		t.Fatal("input flood", a.dir)
@@ -77,7 +141,7 @@ func TestDeputyQueue(t *testing.T) {
 	}
 	g.tick = a.respawn - 1
 	g.step()
-	if a.EntityID() == id || a.Hp() != 100 || a.pos != a.home || g.actors[a.EntityID()] != a {
+	if a.EntityID() == id || a.Hp() != 100 || a.pos != a.home || g.actors[a.EntityID()] != a || a.TypeName() != "Deputy" {
 		t.Fatal("patrol did not return")
 	}
 }

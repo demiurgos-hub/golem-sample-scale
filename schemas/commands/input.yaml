@@ -1,6 +1,6 @@
 command: Input
 target: entity
-entity_type: Character
+entity_type: Player
 fields:
   seq: int32
   life: int32

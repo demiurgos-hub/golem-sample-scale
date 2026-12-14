@@ -18,7 +18,7 @@ func arena(t *testing.T) *Game {
 func add(t *testing.T, g *Game, k int32, x, y float64) *actor {
 	t.Helper()
 	a := makeActor(V{X: x, Y: y}, k)
-	if err := g.rt.Server.CreateEntity(a.SyncedCharacter); err != nil {
+	if err := g.rt.Server.CreateEntity(a.actorEntity); err != nil {
 		t.Fatal(err)
 	}
 	g.register(a)
@@ -32,15 +32,16 @@ func TestIntent(t *testing.T) {
 	g := arena(t)
 	a := add(t, g, Player, 10.5, 10.5)
 	z := a.pos
+	player := a.actorEntity.(*s.SyncedPlayer)
 	cmd := &s.InputCommand{Seq: 1, Life: 1, Dx: 1, Dy: 1}
-	g.input(-3, a.SyncedCharacter, cmd)
-	g.input(a.session, makeActor(z, Player).SyncedCharacter, cmd)
+	g.input(-3, player, cmd)
+	g.input(a.session, makeActor(z, Player).actorEntity.(*s.SyncedPlayer), cmd)
 	if a.dir != (V{}) {
 		t.Fatal("unowned")
 	}
-	g.input(a.session, a.SyncedCharacter, cmd)
+	g.input(a.session, player, cmd)
 	cmd.Dx = 0
-	g.input(a.session, a.SyncedCharacter, cmd)
+	g.input(a.session, player, cmd)
 	if math.Abs(a.dir.Len()-1) > 1e-6 || a.dir.X != a.dir.Y {
 		t.Fatal("diagonal or stale", a.dir)
 	}
@@ -59,7 +60,7 @@ func TestIntent(t *testing.T) {
 	for _, bad := range []float32{2, float32(math.NaN()), float32(math.Inf(1))} {
 		cmd.Seq++
 		cmd.Dx = bad
-		g.input(a.session, a.SyncedCharacter, cmd)
+		g.input(a.session, player, cmd)
 		if a.dir != (V{}) {
 			t.Fatal("invalid input")
 		}
@@ -84,6 +85,7 @@ func TestActions(t *testing.T) {
 	b := add(t, g, Outlaw, 12, 10.5)
 	c := add(t, g, Outlaw, 9, 10.5)
 	friend := add(t, g, Player, 10.6, 10.5)
+	playerID, outlawID := a.EntityID(), b.EntityID()
 	g.act(a, Melee)
 	g.tick = 44
 	g.act(a, Melee)
@@ -102,7 +104,7 @@ func TestActions(t *testing.T) {
 		t.Fatal("early")
 	}
 	g.step()
-	if b.Hp() != 100 || b.Life() != 2 || b.pos != b.home {
+	if b.Hp() != 100 || b.Life() != 2 || b.pos != b.home || b.EntityID() == outlawID || b.TypeName() != "Outlaw" {
 		t.Fatal("return")
 	}
 	a.SetHp(20)
@@ -121,10 +123,10 @@ func TestActions(t *testing.T) {
 	g.hit(b, a, -100)
 	g.tick = a.respawn - 1
 	g.step()
-	if a.Hp() != 100 || a.Life() != 2 || !g.Open(a.pos) {
+	if a.Hp() != 100 || a.Life() != 2 || !g.Open(a.pos) || a.EntityID() != playerID {
 		t.Fatal("player return")
 	}
-	g.input(a.session, a.SyncedCharacter, &s.InputCommand{Life: 1, Seq: 20, Dx: 1})
+	g.input(a.session, a.actorEntity.(*s.SyncedPlayer), &s.InputCommand{Life: 1, Seq: 20, Dx: 1})
 	if a.dir != (V{}) {
 		t.Fatal("stale life")
 	}
@@ -149,10 +151,9 @@ func TestProjectile(t *testing.T) {
 			if len(g.shots) != 1 {
 				t.Fatal("missing creation")
 			}
-			p := g.shots[0]
-			id := p.EntityID()
-			if _, ok := g.rt.Server.Get(id); !ok {
-				t.Fatal("missing registry entry")
+			p := &g.shots[0]
+			if p.source != a.EntityID() || p.id == 0 || len(g.rt.Server.All()) != 3 {
+				t.Fatal("shot must have a source and local ID without registering an entity")
 			}
 			if test == "wall" {
 				g.Tiles[10*world.Size+14] = world.Rock
@@ -187,8 +188,8 @@ func TestProjectile(t *testing.T) {
 			if len(g.shots) != 0 {
 				t.Fatal("lifetime")
 			}
-			if _, ok := g.rt.Server.Get(id); ok {
-				t.Fatal("still replicated")
+			if len(g.rt.Server.All()) != 3 {
+				t.Fatal("shot altered the entity registry")
 			}
 			damage := test == "first" || test == "instant" || test == "moved"
 			if c.Hp() != 100 || damage && b.Hp() != 75 || !damage && b.Hp() != 100 {
@@ -207,6 +208,29 @@ func TestProjectile(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+func TestOverlappingShots(t *testing.T) {
+	g := arena(t)
+	a := add(t, g, Player, 10.5, 10.5)
+	b := add(t, g, Player, 8.5, 10.5)
+	target := add(t, g, Outlaw, 10.5, 10.5)
+	g.act(a, Shoot)
+	g.act(b, Shoot)
+	if len(g.shots) != 2 || g.shots[0].id == g.shots[1].id {
+		t.Fatal("expected independent shots")
+	}
+	id := g.shots[1].id
+	g.fly()
+	if target.Hp() != 75 || len(g.shots) != 1 || g.shots[0].id != id {
+		t.Fatal("instant hit removed the wrong shot")
+	}
+	g.leave(b.session)
+	for range 10 {
+		g.fly()
+	}
+	if target.Hp() != 50 || len(g.shots) != 0 {
+		t.Fatal("second shot must resolve even after its source leaves")
 	}
 }
 func TestObstructionAndProximity(t *testing.T) {

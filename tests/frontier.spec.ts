@@ -1,12 +1,18 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Client } from "../web/src/protocol/client";
-import type { SyncedCharacter } from "../web/src/protocol/CharacterSynced";
+import type { SyncedPlayer } from "../web/src/protocol/PlayerSynced";
 declare global {
   interface Window {
     probe: {
       client: Client;
-      local: () => SyncedCharacter;
+      local: () => SyncedPlayer;
       scene: Phaser.Scene;
+    };
+    shotLog: {
+      launches: number[];
+      stops: number[];
+      hp: number[];
+      damage: number[];
     };
   }
 }
@@ -123,6 +129,10 @@ test("real manager hysteresis, current re-entry state and disconnect", async ({
   await a.keyboard.press("i");
   await expect(a.locator("#data")).toContainText("#" + id);
   await expect(a.locator("#data div")).toContainText([
+    /Players\s*2/,
+    /Outlaws\s*0/,
+    /Deputies\s*0/,
+    /Active trails\s*0/,
     /Tick rate\s*\d+\.\d Hz/,
     /Tick p50\s*\d+\.\d{2} ms/,
     /Tick p99\s*\d+\.\d{2} ms/,
@@ -154,10 +164,7 @@ test("real manager hysteresis, current re-entry state and disconnect", async ({
   const position = await x(b);
   await expect
     .poll(() =>
-      a.evaluate(
-        (n) => window.probe.client.entities.getCharacter(n)?.posX,
-        other,
-      ),
+      a.evaluate((n) => window.probe.client.entities.getPlayer(n)?.posX, other),
     )
     .toBeCloseTo(position * 16, 1);
   await b.evaluate(() => window.probe.scene.golem.disconnect());
@@ -174,7 +181,62 @@ test("real manager hysteresis, current re-entry state and disconnect", async ({
   await b.close();
 });
 
-test("in-flight late join, synchronized movement, HP and removal", async ({
+test("local trails move, stop independently, expire and clear on disconnect", async ({
+  page,
+}) => {
+  await join(page, 8126);
+  const before = await members(page);
+  const positions = await page.evaluate(() => {
+    const { client, scene } = window.probe;
+    const launch = { x: 16, y: 32, vx: 192, vy: 0, maxDuration: 0.8 };
+    const trail = (id: number) =>
+      scene.children.getByName(
+        "shot-" + id,
+      ) as Phaser.GameObjects.Container | null;
+    const stop = (shotId: number) =>
+      client.events.applyUpdate({ shotStopped: { shotId, x: 80, y: 32 } });
+    stop(40);
+    for (const shotId of [41, 42]) {
+      client.events.applyUpdate({ shotLaunched: { shotId, ...launch } });
+    }
+    scene.update(scene.time.now + 250, 250);
+    const moved = trail(41)?.x;
+    stop(42);
+    return [!!trail(40), moved, trail(42)?.x, trail(41)?.x];
+  });
+  // The client renders 20 pixels per 16 world units.
+  expect(positions).toEqual([
+    false,
+    expect.closeTo(80),
+    100,
+    expect.closeTo(80),
+  ]);
+  const visible = (id: number) =>
+    page.evaluate(
+      (n) => !!window.probe.scene.children.getByName("shot-" + n),
+      id,
+    );
+  await expect.poll(() => visible(42)).toBe(false);
+  await expect.poll(() => visible(41)).toBe(false);
+  expect(await members(page)).toEqual(before);
+  await page.evaluate(() => {
+    const { client, scene } = window.probe;
+    client.events.applyUpdate({
+      shotLaunched: {
+        shotId: 43,
+        x: 16,
+        y: 32,
+        vx: 192,
+        vy: 0,
+        maxDuration: 30,
+      },
+    });
+    scene.golem.disconnect();
+  });
+  await expect.poll(() => visible(43)).toBe(false);
+});
+
+test("late join skips an active shot and both clients see the next launch", async ({
   browser,
 }) => {
   const a = await browser.newPage(),
@@ -193,70 +255,65 @@ test("in-flight late join, synchronized movement, HP and removal", async ({
   await b.waitForFunction(() => window.probe);
   const watch = async (page: Page) =>
     page.evaluate(() => {
-      const log = {
-        shots: [] as number[],
-        removed: [] as number[],
-        moved: [] as number[],
-        hp: [] as number[],
-        damage: [] as number[],
+      const log: Window["shotLog"] = {
+        launches: [],
+        stops: [],
+        hp: [],
+        damage: [],
       };
-      const m = window.probe.client.entities;
-      window.probe.client.events.onImpact((e) => {
+      window.shotLog = log;
+      const { entities, events } = window.probe.client;
+      events.onShotLaunched((e) => log.launches.push(e.shotId));
+      events.onShotStopped((e) => log.stops.push(e.shotId));
+      events.onImpact((e) => {
         if (e.amount === -25) log.damage.push(e.victim);
       });
-      m.onSpawn((e) => {
-        if ("source" in e) log.shots.push(e.entityId);
+      entities.onUpdate((e) => {
+        if (e.hp < 100 && entities.getOutlaw(e.entityId))
+          log.hp.push(e.entityId);
       });
-      m.onUpdate((e) => {
-        if ("source" in e) log.moved.push(e.entityId);
-        else if (e.hp < 100 && e.kind === 2) log.hp.push(e.entityId);
-      });
-      m.onRemove((id) => log.removed.push(id));
-      Object.assign(window, { log });
     });
   await watch(b);
   const me = await join(a, 8125);
   await watch(a);
   await a.keyboard.down("f");
-  await a.waitForFunction(() => (window as any).log.shots.length > 0);
+  await a.waitForFunction(() => window.shotLog.launches.length > 0);
   resume();
   await b.waitForFunction(() => window.probe.local());
-  const shot = await a.evaluate(() => (window as any).log.shots[0] as number);
+  const first = await a.evaluate(() => window.shotLog.launches[0]);
+  await expect.poll(() => members(b)).toContain(me);
+  await b.waitForFunction(() => window.shotLog.launches.length > 0);
+  const shared = await b.evaluate(() => window.shotLog.launches[0]);
+  expect(shared).not.toBe(first);
+  await b.waitForFunction(() => window.shotLog.stops.length > 0);
+  const stopped = await b.evaluate(() => window.shotLog.stops[0]);
   for (const page of [a, b]) {
-    await expect
-      .poll(() => page.evaluate(() => (window as any).log.shots))
-      .toContain(shot);
-    await expect
-      .poll(() => page.evaluate(() => (window as any).log.moved))
-      .toContain(shot);
-    await expect
-      .poll(() => page.evaluate(() => (window as any).log.removed))
-      .toContain(shot);
-    await expect
-      .poll(() => page.evaluate(() => (window as any).log.hp.length))
-      .toBeGreaterThan(0);
+    await page.waitForFunction((shotId) => {
+      const { damage, hp, stops } = window.shotLog;
+      return stops.includes(shotId) && damage.some((id) => hp.includes(id));
+    }, stopped);
+    const log = await page.evaluate(() => window.shotLog);
+    expect(log.launches).toContain(shared);
+    expect(log.launches.filter((id) => id === stopped)).toHaveLength(1);
+    expect(log.stops.filter((id) => id === stopped)).toHaveLength(1);
     await expect
       .poll(() =>
-        page.evaluate(() => {
-          const log = (window as any).log;
-          return log.damage.some((id: number) => log.hp.includes(id));
-        }),
+        page.evaluate(
+          (id) => !!window.probe.scene.children.getByName("shot-" + id),
+          stopped,
+        ),
       )
-      .toBe(true);
-    expect(await members(page)).not.toContain(shot);
-    expect(
-      await page.evaluate(
-        (id) => !!window.probe.scene.children.getByName("shot-" + id),
-        shot,
-      ),
-    ).toBe(false);
+      .toBe(false);
   }
+  const late = await b.evaluate(() => window.shotLog);
+  expect(late.launches).not.toContain(first);
+  expect(late.stops).not.toContain(first);
   await a.keyboard.up("f");
   const start = await x(a);
   await a.keyboard.down("d");
   await expect
     .poll(() =>
-      b.evaluate((n) => window.probe.client.entities.getCharacter(n)?.posX, me),
+      b.evaluate((n) => window.probe.client.entities.getPlayer(n)?.posX, me),
     )
     .toBeGreaterThan((start + 1) * 16);
   await a.keyboard.up("d");

@@ -1,7 +1,9 @@
 import Phaser from "phaser";
 import { defineEntityViews } from "./phaser/GolemPhaser";
-import { SyncedCharacter } from "./protocol/CharacterSynced";
-import { SyncedProjectile } from "./protocol/ProjectileSynced";
+import type { SyncedEntity } from "./protocol/EntityManager";
+import { SyncedOutlaw } from "./protocol/OutlawSynced";
+import { SyncedPlayer } from "./protocol/PlayerSynced";
+import type { ShotLaunchedEvent } from "./protocol/events_pb";
 import { scale, T } from "./art";
 
 const walkSpeed = 5 * T; // pixels per second, matching game.Speed
@@ -98,16 +100,23 @@ class Rider extends Phaser.GameObjects.Container {
   life = 0;
   targetX = 0;
   targetY = 0;
+  get self() {
+    return this.entity instanceof SyncedPlayer && this.entity.self;
+  }
+  get spriteRow() {
+    if (this.entity instanceof SyncedPlayer) return this.self ? 0 : 1;
+    return this.entity instanceof SyncedOutlaw ? 2 : 3;
+  }
   constructor(
     scene: Phaser.Scene,
-    public entity: SyncedCharacter,
+    public entity: SyncedEntity,
   ) {
     super(scene);
     this.name = "actor-" + entity.entityId;
     this.add(
       new Phaser.GameObjects.Ellipse(scene, 1, 0, 18, 6, 0x652732, 0.43),
     );
-    if (entity.self) {
+    if (this.self) {
       this.add(
         new Phaser.GameObjects.Ellipse(scene, 0, 0, 22, 8).setStrokeStyle(
           1.5,
@@ -150,25 +159,15 @@ class Rider extends Phaser.GameObjects.Container {
     }
     this.targetX = x;
     this.targetY = y;
-    this.hp
-      .setFillStyle(
-        e.self
-          ? 0x39ffaa
-          : e.kind === 2
-            ? 0xf57558
-            : e.kind === 3
-              ? 0xffce41
-              : 0x39ccaa,
-      )
-      .setScale(e.hp / 100, 1);
-    this.base.visible = this.hp.visible = e.self || e.hp < 100;
+    this.hp.setFillStyle(hpColors[this.spriteRow]).setScale(e.hp / 100, 1);
+    this.base.visible = this.hp.visible = this.self || e.hp < 100;
     this.visible = e.hp > 0;
   }
   animate(time: number, dt: number) {
     const dx = this.targetX - this.x,
       dy = this.targetY - this.y;
     let a = 1 - Math.exp(-dt / 48);
-    if (this.entity.self && (dx || dy)) {
+    if (this.self && (dx || dy)) {
       // Play out batched positions at walking speed. Keep exponential catch-up
       // for larger gaps and never advance beyond the last server position.
       const step = (walkSpeed * dt) / 1000;
@@ -176,22 +175,26 @@ class Rider extends Phaser.GameObjects.Container {
     }
     this.x += dx * a;
     this.y += dy * a;
-    this.setDepth(this.y + (this.entity.self ? 3 : 0));
+    this.setDepth(this.y + (this.self ? 3 : 0));
     this.sprite.setFrame(
-      (this.entity.self ? 0 : this.entity.kind) * 12 +
+      this.spriteRow * 12 +
         this.face * 3 +
         (time < this.walkingUntil ? 1 + (Math.floor(time / 115) % 2) : 0),
     );
   }
 }
+const hpColors = [0x39ffaa, 0x39ccaa, 0xf57558, 0xffce41];
+
 class Trail extends Phaser.GameObjects.Container {
+  readonly started: number;
   constructor(
     scene: Phaser.Scene,
-    public entity: SyncedProjectile,
+    readonly launch: ShotLaunchedEvent,
   ) {
-    super(scene, entity.posX * scale, entity.posY * scale);
-    this.setDepth(30000).setRotation(Math.atan2(entity.vy, entity.vx));
-    this.name = "shot-" + entity.entityId;
+    super(scene, launch.x * scale, launch.y * scale);
+    this.started = scene.time.now;
+    this.setDepth(30000).setRotation(Math.atan2(launch.vy, launch.vx));
+    this.name = "shot-" + launch.shotId;
     for (let i = 1; i <= 3; i++)
       this.add(
         new Phaser.GameObjects.Rectangle(
@@ -207,27 +210,66 @@ class Trail extends Phaser.GameObjects.Container {
     this.add(new Phaser.GameObjects.Rectangle(scene, 0, 0, 6, 4, 0x913431));
     this.add(new Phaser.GameObjects.Rectangle(scene, 0, 0, 5, 2, 0xfff6b2));
   }
-  pose() {
-    this.setPosition(this.entity.posX * scale, this.entity.posY * scale);
-  }
 }
+
+export function mountTrails(scene: Phaser.Scene) {
+  const active = new Map<number, Trail>();
+  const events = scene.golem.client.events;
+  const offLaunch = events.onShotLaunched((e) => {
+    if (active.has(e.shotId)) return;
+    active.set(e.shotId, scene.add.existing(new Trail(scene, e)));
+  });
+  const offStop = events.onShotStopped(({ shotId, x, y }) => {
+    const trail = active.get(shotId);
+    if (!trail) return;
+    active.delete(shotId);
+    // Draw the exact contact point for one frame, including same-tick hits.
+    trail.setPosition(x * scale, y * scale);
+    scene.events.once(Phaser.Scenes.Events.RENDER, () => trail.destroy());
+  });
+  function clear() {
+    for (const trail of active.values()) trail.destroy();
+    active.clear();
+  }
+  function update(time: number) {
+    for (const [id, trail] of active) {
+      const { x, y, vx, vy, maxDuration } = trail.launch;
+      const seconds = (time - trail.started) / 1000;
+      if (seconds >= maxDuration) {
+        active.delete(id);
+        trail.destroy();
+      } else {
+        trail.setPosition(
+          (x + vx * seconds) * scale,
+          (y + vy * seconds) * scale,
+        );
+      }
+    }
+  }
+  scene.events.once("shutdown", () => {
+    offLaunch();
+    offStop();
+    clear();
+  });
+  return { update, clear, count: () => active.size };
+}
+
+const rider = {
+  create: (scene: Phaser.Scene, e: SyncedEntity) => new Rider(scene, e),
+  sync: (r: Rider) => r.pose(),
+};
 export const views = () =>
   defineEntityViews((v) => ({
-    Character: v.Character.prefab({
-      create: (scene, e) => new Rider(scene, e),
-      sync: (r) => r.pose(),
-    }),
-    Projectile: v.Projectile.prefab({
-      create: (scene, e) => new Trail(scene, e),
-      sync: (r) => r.pose(),
-    }),
+    Player: v.Player.prefab(rider),
+    Outlaw: v.Outlaw.prefab(rider),
+    Deputy: v.Deputy.prefab(rider),
   }));
 export function animate(scene: Phaser.Scene, time: number, dt: number) {
   let me: Rider | undefined;
   for (const obj of scene.children.list)
     if (obj instanceof Rider) {
       obj.animate(time, dt);
-      if (obj.entity.self) me = obj;
+      if (obj.self) me = obj;
     }
   return me;
 }

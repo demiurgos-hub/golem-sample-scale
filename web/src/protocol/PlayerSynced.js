@@ -1,10 +1,9 @@
-/** Client-side synced state for a Character entity. */
-export class SyncedCharacter {
+/** Client-side synced state for a Player entity. */
+export class SyncedPlayer {
     constructor(entityId) {
         this._posX = 0;
         this._posY = 0;
         this._revision = 0;
-        this._kind = 0;
         this._hp = 0;
         this._self = false;
         this._life = 0;
@@ -18,9 +17,6 @@ export class SyncedCharacter {
     }
     get revision() {
         return this._revision;
-    }
-    get kind() {
-        return this._kind;
     }
     get hp() {
         return this._hp;
@@ -36,7 +32,6 @@ export class SyncedCharacter {
         this._posX = s.posX;
         this._posY = s.posY;
         this._revision = Number(s.revision);
-        this._kind = s.kind;
         this._hp = s.hp;
         this._self = s.self;
         this._life = s.life;
@@ -48,8 +43,6 @@ export class SyncedCharacter {
             this._posX = d.posX;
         if (d.posY !== undefined)
             this._posY = d.posY;
-        if (d.kind !== undefined)
-            this._kind = d.kind;
         if (d.hp !== undefined)
             this._hp = d.hp;
         if (d.self !== undefined)

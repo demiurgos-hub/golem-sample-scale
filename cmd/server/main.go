@@ -21,13 +21,13 @@ import (
 
 func main() {
 	const local = "127.0.0.1:8115"
-	profile := flag.String("profile", "full", "full, smoke or empty (FOI integration tests)")
+	profile := flag.String("profile", "full", "full, smoke, nearby or empty (browser integration tests)")
 	metrics := flag.String("metrics", "", "optional server JSONL output")
 	cpu := flag.String("cpu", "", "optional first 100 seconds CPU profile path")
 	flag.Parse()
 	outlaws, deputies := 3000, 200
 	switch *profile {
-	case "smoke":
+	case "smoke", "nearby":
 		outlaws, deputies = 64, 8
 	case "empty":
 		outlaws, deputies = 0, 0
@@ -57,9 +57,6 @@ func main() {
 		time.AfterFunc(100*time.Second, pprof.StopCPUProfile)
 	}
 	m := world.Generate(world.Seed)
-	if *profile == "empty" {
-		m.Towns = m.Towns[:1]
-	}
 	api := http.NewServeMux()
 	monitor := new(game.Monitor)
 	api.Handle("/api/pulse", monitor)
@@ -74,7 +71,15 @@ func main() {
 	opts.AfterRestore = func(bool) error {
 		g := game.New(rt, m, cfg.TickRate)
 		g.Observe(monitor, output)
-		return g.Populate(outlaws, deputies)
+		if err := g.Populate(outlaws, deputies); err != nil {
+			return err
+		}
+		// Browser tests need both players in the same town. Place NPCs
+		// across the full map before limiting the player spawn choices.
+		if *profile == "nearby" || *profile == "empty" {
+			m.Towns = m.Towns[:1]
+		}
+		return nil
 	}
 	addr := os.Getenv(host.EnvHTTPAddr)
 	if addr == "" {

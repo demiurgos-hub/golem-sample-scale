@@ -97,6 +97,8 @@ func play(ctx context.Context, b *brain, s *slot) error {
 	cl.Entities.OnRemove(func(id int64) { v.remove(id); t.removals.Add(1) })
 	cl.Events.OnImpact(func(*c.ImpactEvent) { t.events.Add(1) })
 	cl.Events.OnNotice(func(*c.NoticeEvent) { t.events.Add(1) })
+	cl.Events.OnShotLaunched(func(*c.ShotLaunchedEvent) { t.events.Add(1) })
+	cl.Events.OnShotStopped(func(*c.ShotStoppedEvent) { t.events.Add(1) })
 	closed := make(chan struct{}, 1)
 	cl.OnDisconnect(func(gc.DisconnectInfo) {
 		select {

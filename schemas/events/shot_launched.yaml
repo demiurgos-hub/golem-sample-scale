@@ -1,0 +1,9 @@
+event: ShotLaunched
+target: session
+fields:
+  shot_id: { type: int64, tag: 1 }
+  x: { type: float, tag: 2 }
+  y: { type: float, tag: 3 }
+  vx: { type: float, tag: 4 }
+  vy: { type: float, tag: 5 }
+  max_duration: { type: float, tag: 6 }

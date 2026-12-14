@@ -60,6 +60,102 @@ export class NoticeEvent {
         return m;
     }
 }
+export class ShotLaunchedEvent {
+    constructor() {
+        this.shotId = 0;
+        this.x = 0;
+        this.y = 0;
+        this.vx = 0;
+        this.vy = 0;
+        this.maxDuration = 0;
+    }
+    static encode(m) {
+        const w = new PbWriter();
+        if (m.shotId !== 0)
+            w.tag(1, 0).int64(m.shotId);
+        if (m.x !== 0)
+            w.tag(2, 5).float(m.x);
+        if (m.y !== 0)
+            w.tag(3, 5).float(m.y);
+        if (m.vx !== 0)
+            w.tag(4, 5).float(m.vx);
+        if (m.vy !== 0)
+            w.tag(5, 5).float(m.vy);
+        if (m.maxDuration !== 0)
+            w.tag(6, 5).float(m.maxDuration);
+        return w.finish();
+    }
+    static decode(b) {
+        const r = new PbReader(b);
+        const m = new ShotLaunchedEvent();
+        while (!r.done) {
+            const t = r.tag();
+            switch (t.field) {
+                case 1:
+                    m.shotId = r.int64();
+                    break;
+                case 2:
+                    m.x = r.float();
+                    break;
+                case 3:
+                    m.y = r.float();
+                    break;
+                case 4:
+                    m.vx = r.float();
+                    break;
+                case 5:
+                    m.vy = r.float();
+                    break;
+                case 6:
+                    m.maxDuration = r.float();
+                    break;
+                default:
+                    r.skip(t.wire);
+                    break;
+            }
+        }
+        return m;
+    }
+}
+export class ShotStoppedEvent {
+    constructor() {
+        this.shotId = 0;
+        this.x = 0;
+        this.y = 0;
+    }
+    static encode(m) {
+        const w = new PbWriter();
+        if (m.shotId !== 0)
+            w.tag(1, 0).int64(m.shotId);
+        if (m.x !== 0)
+            w.tag(2, 5).float(m.x);
+        if (m.y !== 0)
+            w.tag(3, 5).float(m.y);
+        return w.finish();
+    }
+    static decode(b) {
+        const r = new PbReader(b);
+        const m = new ShotStoppedEvent();
+        while (!r.done) {
+            const t = r.tag();
+            switch (t.field) {
+                case 1:
+                    m.shotId = r.int64();
+                    break;
+                case 2:
+                    m.x = r.float();
+                    break;
+                case 3:
+                    m.y = r.float();
+                    break;
+                default:
+                    r.skip(t.wire);
+                    break;
+            }
+        }
+        return m;
+    }
+}
 export class ServerEvent {
     static decode(b) {
         const r = new PbReader(b);
@@ -72,6 +168,12 @@ export class ServerEvent {
                     break;
                 case 2:
                     m.notice = NoticeEvent.decode(r.bytes());
+                    break;
+                case 3:
+                    m.shotLaunched = ShotLaunchedEvent.decode(r.bytes());
+                    break;
+                case 4:
+                    m.shotStopped = ShotStoppedEvent.decode(r.bytes());
                     break;
                 default:
                     r.skip(t.wire);

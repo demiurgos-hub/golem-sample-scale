@@ -1,12 +1,11 @@
-/** Client-side synced state for a Projectile entity. */
-export class SyncedProjectile {
+/** Client-side synced state for a Deputy entity. */
+export class SyncedDeputy {
     constructor(entityId) {
         this._posX = 0;
         this._posY = 0;
         this._revision = 0;
-        this._source = 0;
-        this._vx = 0;
-        this._vy = 0;
+        this._hp = 0;
+        this._life = 0;
         this.entityId = entityId;
     }
     get posX() {
@@ -18,23 +17,19 @@ export class SyncedProjectile {
     get revision() {
         return this._revision;
     }
-    get source() {
-        return this._source;
+    get hp() {
+        return this._hp;
     }
-    get vx() {
-        return this._vx;
-    }
-    get vy() {
-        return this._vy;
+    get life() {
+        return this._life;
     }
     /** Applies a full state snapshot (used on join / world state). */
     applyState(s) {
         this._posX = s.posX;
         this._posY = s.posY;
         this._revision = Number(s.revision);
-        this._source = Number(s.source);
-        this._vx = s.vx;
-        this._vy = s.vy;
+        this._hp = s.hp;
+        this._life = s.life;
     }
     /** Applies a delta update (only present fields are overwritten). */
     applyDelta(d) {
@@ -43,11 +38,9 @@ export class SyncedProjectile {
             this._posX = d.posX;
         if (d.posY !== undefined)
             this._posY = d.posY;
-        if (d.source !== undefined)
-            this._source = Number(d.source);
-        if (d.vx !== undefined)
-            this._vx = d.vx;
-        if (d.vy !== undefined)
-            this._vy = d.vy;
+        if (d.hp !== undefined)
+            this._hp = d.hp;
+        if (d.life !== undefined)
+            this._life = d.life;
     }
 }

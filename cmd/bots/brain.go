@@ -2,13 +2,13 @@ package main
 
 import (
 	"math/rand"
+	"slices"
 	"sync"
 	"time"
 
 	"golem-sample-scale/internal/game"
 	c "golem-sample-scale/internal/generated/client"
 	"golem-sample-scale/internal/world"
-	"slices"
 )
 
 type V = world.V
@@ -17,6 +17,21 @@ type observation struct {
 	p              V
 	kind, hp, life int32
 	self           bool
+}
+
+type observedActor interface {
+	c.SyncedEntity
+	PosX() float32
+	PosY() float32
+	Hp() int32
+	Life() int32
+}
+
+func observe(a observedActor, kind int32) observation {
+	return observation{
+		id: a.EntityID(), kind: kind, hp: a.Hp(), life: a.Life(),
+		p: V{X: float64(a.PosX()) / world.Unit, Y: float64(a.PosY()) / world.Unit},
+	}
 }
 
 // Golem serializes its inbound callbacks. Copy values here so the decision
@@ -29,13 +44,17 @@ type view struct {
 }
 
 func (v *view) update(e c.SyncedEntity) {
-	o := observation{id: e.EntityID()}
-	if a, ok := e.(*c.SyncedCharacter); ok {
-		o.p = V{X: float64(a.PosX()) / world.Unit, Y: float64(a.PosY()) / world.Unit}
-		o.kind = a.Kind()
-		o.hp = a.Hp()
+	var o observation
+	switch a := e.(type) {
+	case *c.SyncedPlayer:
+		o = observe(a, game.Player)
 		o.self = a.Self()
-		o.life = a.Life()
+	case *c.SyncedOutlaw:
+		o = observe(a, game.Outlaw)
+	case *c.SyncedDeputy:
+		o = observe(a, game.Deputy)
+	default:
+		return
 	}
 	v.Lock()
 	if o.self {

@@ -1,0 +1,6 @@
+entity: Player
+persistent: false
+vars:
+  hp: { type: int32, tag: 1 }
+  self: { type: bool, tag: 2, visibility: owner }
+  life: { type: int32, tag: 3 }

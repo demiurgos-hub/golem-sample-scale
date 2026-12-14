@@ -54,8 +54,19 @@ const (
 var cooldown = [...]float64{0, .75, 1, 2}
 var delay = [...]float64{0, 2, 10, 5}
 
+// Register the concrete generated entity with Golem. Only the simulation
+// needs this common set of operations on players and NPCs.
+type actorEntity interface {
+	golem.Entity
+	SetPosition(float32, float32)
+	Hp() int32
+	SetHp(int32)
+	Life() int32
+	SetLife(int32)
+}
+
 type actor struct {
-	*s.SyncedCharacter
+	actorEntity
 	pos, prev, home, dir, indexed    V
 	session                          int64
 	conn                             *golem.Session
@@ -74,7 +85,8 @@ type Game struct {
 	tick, hz        int
 	actors, players map[int64]*actor
 	npcs, queue     []*actor
-	shots           []*shot
+	shots           []shot
+	nextShotID      int64
 	stats           Counters
 }
 
@@ -94,9 +106,35 @@ func New(rt *s.Runtime, m *world.Map, hz int) *Game {
 	srv.OnTick(func(_ float64, _ *golem.Server) { g.step() })
 	return g
 }
-func makeActor(p V, kind int32) *actor {
+func newActorEntity(p V, kind, life int32) actorEntity {
 	x, y := p.Wire()
-	return &actor{SyncedCharacter: s.NewSyncedCharacter(x, y, kind, MaxHP, kind == Player, 1), pos: p, prev: p, home: p, lastMove: -100000}
+	switch kind {
+	case Player:
+		return s.NewSyncedPlayer(x, y, MaxHP, true, life)
+	case Outlaw:
+		return s.NewSyncedOutlaw(x, y, MaxHP, life)
+	case Deputy:
+		return s.NewSyncedDeputy(x, y, MaxHP, life)
+	default:
+		panic("unknown actor kind")
+	}
+}
+func makeActor(p V, kind int32) *actor {
+	return &actor{actorEntity: newActorEntity(p, kind, 1), pos: p, prev: p, home: p, lastMove: -100000}
+}
+
+// Kind is a local collision and AI category, never replicated separately.
+func (a *actor) Kind() int32 {
+	switch a.actorEntity.(type) {
+	case *s.SyncedPlayer:
+		return Player
+	case *s.SyncedOutlaw:
+		return Outlaw
+	case *s.SyncedDeputy:
+		return Deputy
+	default:
+		panic("unknown actor entity")
+	}
 }
 func (g *Game) register(a *actor) {
 	id := a.EntityID()
@@ -112,7 +150,7 @@ func (g *Game) connect(session *golem.Session) {
 	a := makeActor(g.spawn(V{}), Player)
 	a.session = session.ID
 	a.conn = session
-	if err := g.rt.Server.SpawnAvatar(session, a.SyncedCharacter, golem.AvatarOptions{FOIRadius: Sight * U, FOIMargin: Margin * U}); err != nil {
+	if err := g.rt.Server.SpawnAvatar(session, a.actorEntity, golem.AvatarOptions{FOIRadius: Sight * U, FOIMargin: Margin * U}); err != nil {
 		log.Print(err)
 		session.Close()
 		return
@@ -186,9 +224,9 @@ func (g *Game) spawn(from V) V {
 	}
 	return chosen
 }
-func (g *Game) input(id int64, c *s.SyncedCharacter, cmd *s.InputCommand) {
+func (g *Game) input(id int64, c *s.SyncedPlayer, cmd *s.InputCommand) {
 	a := g.players[id]
-	if a == nil || a.SyncedCharacter != c || a.Hp() == 0 || cmd.Life != a.Life() || cmd.Seq <= a.seq || cmd.Action < 0 || cmd.Action > Heal {
+	if a == nil || a.actorEntity != c || a.Hp() == 0 || cmd.Life != a.Life() || cmd.Seq <= a.seq || cmd.Action < 0 || cmd.Action > Heal {
 		return
 	}
 	v := V{X: float64(cmd.Dx), Y: float64(cmd.Dy)}
@@ -239,14 +277,13 @@ func (g *Game) revive(a *actor) {
 	} else {
 		// Retain the territory slot throughout the queue, then replicate a
 		// fresh NPC identity. An old target ID cannot follow the respawn.
-		x, y := p.Wire()
-		e := s.NewSyncedCharacter(x, y, a.Kind(), MaxHP, false, a.Life()+1)
+		e := newActorEntity(p, a.Kind(), a.Life()+1)
 		if err := g.rt.Server.CreateEntity(e); err != nil {
 			log.Print(err)
 			a.respawn = g.after(1)
 			return
 		}
-		a.SyncedCharacter = e
+		a.actorEntity = e
 		a.pos = p
 		g.register(a)
 	}

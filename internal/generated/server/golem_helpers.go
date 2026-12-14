@@ -14,7 +14,7 @@ import (
 
 // SchemaFingerprint is the SHA-256 of all entity schemas at bake time.
 // Pass it to snapshot.Save / snapshot.Load to detect schema mismatches.
-const SchemaFingerprint = "870843d3cc64015425cd7aa01be3e8f9fa2832fd35c6218512c40277d05ff8ac"
+const SchemaFingerprint = "bf9e5413144922ce4e30ac5c29bc56860c2a876c113cff09050751cb1f9035a6"
 
 // Runtime wires the generated go-server integration to a golem.Server.
 type Runtime struct {
@@ -156,22 +156,30 @@ func runSnapshotAutosave(ctx context.Context, ticks <-chan time.Time, save func(
 }
 
 var (
-	restoreCharacterWrapper  func(*SyncedCharacter) golem.Entity
-	restoreProjectileWrapper func(*SyncedProjectile) golem.Entity
+	restoreDeputyWrapper func(*SyncedDeputy) golem.Entity
+	restoreOutlawWrapper func(*SyncedOutlaw) golem.Entity
+	restorePlayerWrapper func(*SyncedPlayer) golem.Entity
 )
 
-// RegisterCharacterWrapper registers a restore-time wrapper for Character entities.
-// When set, RestoreEntity returns fn(e) instead of the bare *SyncedCharacter.
+// RegisterDeputyWrapper registers a restore-time wrapper for Deputy entities.
+// When set, RestoreEntity returns fn(e) instead of the bare *SyncedDeputy.
 // Pass nil to clear the wrapper and restore the default behavior.
-func RegisterCharacterWrapper(fn func(*SyncedCharacter) golem.Entity) {
-	restoreCharacterWrapper = fn
+func RegisterDeputyWrapper(fn func(*SyncedDeputy) golem.Entity) {
+	restoreDeputyWrapper = fn
 }
 
-// RegisterProjectileWrapper registers a restore-time wrapper for Projectile entities.
-// When set, RestoreEntity returns fn(e) instead of the bare *SyncedProjectile.
+// RegisterOutlawWrapper registers a restore-time wrapper for Outlaw entities.
+// When set, RestoreEntity returns fn(e) instead of the bare *SyncedOutlaw.
 // Pass nil to clear the wrapper and restore the default behavior.
-func RegisterProjectileWrapper(fn func(*SyncedProjectile) golem.Entity) {
-	restoreProjectileWrapper = fn
+func RegisterOutlawWrapper(fn func(*SyncedOutlaw) golem.Entity) {
+	restoreOutlawWrapper = fn
+}
+
+// RegisterPlayerWrapper registers a restore-time wrapper for Player entities.
+// When set, RestoreEntity returns fn(e) instead of the bare *SyncedPlayer.
+// Pass nil to clear the wrapper and restore the default behavior.
+func RegisterPlayerWrapper(fn func(*SyncedPlayer) golem.Entity) {
+	restorePlayerWrapper = fn
 }
 
 // MarshalEntityRemoved returns a serialized EntityUpdate containing an EntityRemoved payload.
@@ -191,18 +199,25 @@ func RestoreEntity(rec snapshot.Record) (golem.Entity, error) {
 		return nil, fmt.Errorf("snapshot: decoding entity %d (%s): %w", rec.EntityID, rec.TypeName, err)
 	}
 	switch p := u.Payload.(type) {
-	case *EntityUpdate_CharacterState:
-		e := &SyncedCharacter{}
-		e.ApplyState(p.CharacterState)
-		if restoreCharacterWrapper != nil {
-			return restoreCharacterWrapper(e), nil
+	case *EntityUpdate_DeputyState:
+		e := &SyncedDeputy{}
+		e.ApplyState(p.DeputyState)
+		if restoreDeputyWrapper != nil {
+			return restoreDeputyWrapper(e), nil
 		}
 		return e, nil
-	case *EntityUpdate_ProjectileState:
-		e := &SyncedProjectile{}
-		e.ApplyState(p.ProjectileState)
-		if restoreProjectileWrapper != nil {
-			return restoreProjectileWrapper(e), nil
+	case *EntityUpdate_OutlawState:
+		e := &SyncedOutlaw{}
+		e.ApplyState(p.OutlawState)
+		if restoreOutlawWrapper != nil {
+			return restoreOutlawWrapper(e), nil
+		}
+		return e, nil
+	case *EntityUpdate_PlayerState:
+		e := &SyncedPlayer{}
+		e.ApplyState(p.PlayerState)
+		if restorePlayerWrapper != nil {
+			return restorePlayerWrapper(e), nil
 		}
 		return e, nil
 	}
@@ -217,7 +232,7 @@ type CommandErrorHandler func(sess *golem.Session, err error)
 // registered handlers.
 type CommandRouter struct {
 	srv     *golem.Server
-	onInput func(senderID int64, entity *SyncedCharacter, cmd *InputCommand)
+	onInput func(senderID int64, entity *SyncedPlayer, cmd *InputCommand)
 }
 
 // NewCommandRouter creates a router bound to the given server for ownership
@@ -227,15 +242,15 @@ func NewCommandRouter(srv *golem.Server) *CommandRouter {
 }
 
 // OnInput registers the handler for Input commands.
-// The router resolves and type-asserts the target Character entity automatically.
-func (r *CommandRouter) OnInput(fn func(senderID int64, entity *SyncedCharacter, cmd *InputCommand)) {
+// The router resolves and type-asserts the target Player entity automatically.
+func (r *CommandRouter) OnInput(fn func(senderID int64, entity *SyncedPlayer, cmd *InputCommand)) {
 	r.onInput = fn
 }
 
 // Per-entity command receiver interfaces. An entity wrapper can implement any of
 // these to receive the corresponding command directly, without a registered callback.
 
-// InputCommandReceiver can be implemented by a wrapper embedding *SyncedCharacter
+// InputCommandReceiver can be implemented by a wrapper embedding *SyncedPlayer
 // to receive Input commands directly, without a registered router callback.
 type InputCommandReceiver interface {
 	OnInputCommand(senderID int64, cmd *InputCommand)
@@ -260,11 +275,11 @@ func (r *CommandRouter) Dispatch(senderID int64, data []byte) error {
 		if !ok {
 			return nil
 		}
-		provider, ok := raw.(interface{ GetSyncedCharacter() *SyncedCharacter })
+		provider, ok := raw.(interface{ GetSyncedPlayer() *SyncedPlayer })
 		if !ok {
 			return nil
 		}
-		entity := provider.GetSyncedCharacter()
+		entity := provider.GetSyncedPlayer()
 		if receiver, ok := raw.(InputCommandReceiver); ok {
 			receiver.OnInputCommand(senderID, p.InputCommand)
 		}
@@ -374,5 +389,19 @@ func (_b *EventBroadcaster) SendImpact(sessionID int64, amount int32, victim int
 func (_b *EventBroadcaster) SendNotice(sessionID int64, message string) error {
 	_evt := &NoticeEvent{Message: message}
 	_se := &ServerEvent{Payload: &ServerEvent_NoticeEvent{NoticeEvent: _evt}}
+	return _b.srv.SendServerEvent(sessionID, golem.EventStream, _se.Marshal())
+}
+
+// SendShotLaunched sends a ShotLaunched event to a single session.
+func (_b *EventBroadcaster) SendShotLaunched(sessionID int64, shotId int64, x float32, y float32, vx float32, vy float32, maxDuration float32) error {
+	_evt := &ShotLaunchedEvent{ShotId: shotId, X: x, Y: y, Vx: vx, Vy: vy, MaxDuration: maxDuration}
+	_se := &ServerEvent{Payload: &ServerEvent_ShotLaunchedEvent{ShotLaunchedEvent: _evt}}
+	return _b.srv.SendServerEvent(sessionID, golem.EventStream, _se.Marshal())
+}
+
+// SendShotStopped sends a ShotStopped event to a single session.
+func (_b *EventBroadcaster) SendShotStopped(sessionID int64, shotId int64, x float32, y float32) error {
+	_evt := &ShotStoppedEvent{ShotId: shotId, X: x, Y: y}
+	_se := &ServerEvent{Payload: &ServerEvent_ShotStoppedEvent{ShotStoppedEvent: _evt}}
 	return _b.srv.SendServerEvent(sessionID, golem.EventStream, _se.Marshal())
 }

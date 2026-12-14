@@ -7,28 +7,34 @@ import "github.com/demiurgos-hub/golem-engine/golem/inspector/wire"
 // Inspector. Pass it to inspector.Attach; each call returns a fresh copy.
 func InspectorSchema() *wire.Schema {
 	return &wire.Schema{
-		Fingerprint: "870843d3cc64015425cd7aa01be3e8f9fa2832fd35c6218512c40277d05ff8ac",
+		Fingerprint: "bf9e5413144922ce4e30ac5c29bc56860c2a876c113cff09050751cb1f9035a6",
 		Dimensions:  2,
-		RemovedTag:  5,
+		RemovedTag:  7,
 		Entities: []wire.Entity{
-			{Name: "Character", StateTag: 1, DeltaTag: 2, Global: false, Is3D: false, Fields: []wire.Field{
+			{Name: "Deputy", StateTag: 1, DeltaTag: 2, Global: false, Is3D: false, Fields: []wire.Field{
 				{Name: "entity_id", Tag: 1, Bit: -1, Type: "int64", Role: "identity"},
 				{Name: "pos_x", Tag: 2, Bit: 0, Type: "float", Role: "position"},
 				{Name: "pos_y", Tag: 3, Bit: 1, Type: "float", Role: "position"},
 				{Name: "revision", Tag: 1000, Bit: -1, Type: "uint64", Role: "revision"},
-				{Name: "kind", Tag: 4, Bit: 2, Sync: "tick", Type: "int32", Role: "variable"},
-				{Name: "hp", Tag: 5, Bit: 3, Sync: "tick", Type: "int32", Role: "variable"},
-				{Name: "self", Tag: 6, Bit: 4, Sync: "tick", OwnerOnly: true, Type: "bool", Role: "variable"},
-				{Name: "life", Tag: 7, Bit: 5, Sync: "tick", Type: "int32", Role: "variable"},
+				{Name: "hp", Tag: 4, Bit: 2, Sync: "tick", Type: "int32", Role: "variable"},
+				{Name: "life", Tag: 5, Bit: 3, Sync: "tick", Type: "int32", Role: "variable"},
 			}},
-			{Name: "Projectile", StateTag: 3, DeltaTag: 4, Global: false, Is3D: false, Fields: []wire.Field{
+			{Name: "Outlaw", StateTag: 3, DeltaTag: 4, Global: false, Is3D: false, Fields: []wire.Field{
 				{Name: "entity_id", Tag: 1, Bit: -1, Type: "int64", Role: "identity"},
 				{Name: "pos_x", Tag: 2, Bit: 0, Type: "float", Role: "position"},
 				{Name: "pos_y", Tag: 3, Bit: 1, Type: "float", Role: "position"},
 				{Name: "revision", Tag: 1000, Bit: -1, Type: "uint64", Role: "revision"},
-				{Name: "source", Tag: 4, Bit: 2, Sync: "tick", Type: "int64", Role: "variable"},
-				{Name: "vx", Tag: 5, Bit: 3, Sync: "tick", Type: "float", Role: "variable"},
-				{Name: "vy", Tag: 6, Bit: 4, Sync: "tick", Type: "float", Role: "variable"},
+				{Name: "hp", Tag: 4, Bit: 2, Sync: "tick", Type: "int32", Role: "variable"},
+				{Name: "life", Tag: 5, Bit: 3, Sync: "tick", Type: "int32", Role: "variable"},
+			}},
+			{Name: "Player", StateTag: 5, DeltaTag: 6, Global: false, Is3D: false, Fields: []wire.Field{
+				{Name: "entity_id", Tag: 1, Bit: -1, Type: "int64", Role: "identity"},
+				{Name: "pos_x", Tag: 2, Bit: 0, Type: "float", Role: "position"},
+				{Name: "pos_y", Tag: 3, Bit: 1, Type: "float", Role: "position"},
+				{Name: "revision", Tag: 1000, Bit: -1, Type: "uint64", Role: "revision"},
+				{Name: "hp", Tag: 4, Bit: 2, Sync: "tick", Type: "int32", Role: "variable"},
+				{Name: "self", Tag: 5, Bit: 3, Sync: "tick", OwnerOnly: true, Type: "bool", Role: "variable"},
+				{Name: "life", Tag: 6, Bit: 4, Sync: "tick", Type: "int32", Role: "variable"},
 			}},
 		},
 	}

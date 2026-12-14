@@ -10,8 +10,10 @@ import {
   fetchRealtimeConfig,
 } from "golem-engine";
 import { createClient, sendInputOrdered, type Client } from "./protocol/client";
-import { SyncedCharacter } from "./protocol/CharacterSynced";
-import { views, animate, sprites, impact } from "./views";
+import { SyncedPlayer } from "./protocol/PlayerSynced";
+import { SyncedOutlaw } from "./protocol/OutlawSynced";
+import { SyncedDeputy } from "./protocol/DeputySynced";
+import { views, animate, sprites, impact, mountTrails } from "./views";
 import { chunks, T } from "./art";
 import "./style.css";
 
@@ -94,7 +96,7 @@ function snapCenter(value: number, size: number, zoom: number) {
 
 function local(c: Client) {
   for (const e of c.entities.getAll().values())
-    if (e instanceof SyncedCharacter && e.self) return e;
+    if (e instanceof SyncedPlayer && e.self) return e;
 }
 function controls(c: Client) {
   const held = new Set<string>();
@@ -189,7 +191,7 @@ function status(s: GolemConnectionStatus) {
       : "WebTransport"
     : "";
 }
-function diagnostics(c: Client) {
+function diagnostics(c: Client, trailCount: () => number) {
   let pulse: { Hz: number; P50: number; P99: number } | null = null;
   async function sample() {
     if (!el("inside").hidden)
@@ -199,19 +201,20 @@ function diagnostics(c: Client) {
         pulse = null;
       }
   }
-  setInterval(sample, 1000);
-  setInterval(() => {
+  const sampler = setInterval(sample, 1000);
+  const display = setInterval(() => {
     if (el("inside").hidden) return;
-    const n = [0, 0, 0, 0];
-    for (const e of c.entities.getAll().values())
-      n[e instanceof SyncedCharacter ? e.kind : 0]++;
+    const counts = { Players: 0, Outlaws: 0, Deputies: 0 };
+    for (const e of c.entities.getAll().values()) {
+      if (e instanceof SyncedPlayer) counts.Players++;
+      else if (e instanceof SyncedOutlaw) counts.Outlaws++;
+      else if (e instanceof SyncedDeputy) counts.Deputies++;
+    }
     const rows = {
       Avatar: "#" + (local(c)?.entityId ?? "—"),
       Transport: el("transport").textContent,
-      Players: n[1],
-      Outlaws: n[2],
-      Deputies: n[3],
-      Projectiles: n[0],
+      ...counts,
+      "Active trails": trailCount(),
       "Tick rate": pulse ? pulse.Hz.toFixed(1) + " Hz" : "—",
       "Tick p50": pulse ? pulse.P50.toFixed(2) + " ms" : "—",
       "Tick p99": pulse ? pulse.P99.toFixed(2) + " ms" : "—",
@@ -220,17 +223,26 @@ function diagnostics(c: Client) {
       .map(([k, v]) => "<div>" + k + "<b>" + v + "</b></div>")
       .join("");
   }, 180);
+  return () => {
+    clearInterval(sampler);
+    clearInterval(display);
+  };
 }
 class Frontier extends Phaser.Scene {
   draw?: (t: number, d: number) => void;
   create() {
     const plugin = this.golem,
       c = plugin.client,
-      reset = controls(c);
-    plugin.onStatus((s) => {
+      reset = controls(c),
+      trails = mountTrails(this);
+    const offStatus = plugin.onStatus((s) => {
       status(s);
-      if (s.type !== "connected") reset();
+      if (s.type !== "connected") {
+        reset();
+        trails.clear();
+      }
     });
+    this.events.once("shutdown", offStatus);
     if (c.connectedTransport)
       status({ type: "connected", transport: c.connectedTransport });
     addEventListener("pagehide", () => plugin.disconnect());
@@ -251,10 +263,11 @@ class Frontier extends Phaser.Scene {
       fade = window.setTimeout(() => (el("notice").hidden = true), 750);
     });
     c.events.onImpact((e) => impact(this, e.victim, e.amount));
-    diagnostics(c);
+    this.events.once("shutdown", diagnostics(c, trails.count));
     const cam = fitCamera(this);
     const render = chunks(this, map);
     this.draw = (time, dt) => {
+      trails.update(time);
       const me = animate(this, time, dt);
       if (!me) return;
       cam.centerOn(

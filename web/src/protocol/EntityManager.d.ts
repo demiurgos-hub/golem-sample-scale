@@ -1,7 +1,8 @@
 import type { EntityUpdate } from "./entities_pb.js";
-import { SyncedCharacter } from "./CharacterSynced.js";
-import { SyncedProjectile } from "./ProjectileSynced.js";
-export type SyncedEntity = SyncedCharacter | SyncedProjectile;
+import { SyncedDeputy } from "./DeputySynced.js";
+import { SyncedOutlaw } from "./OutlawSynced.js";
+import { SyncedPlayer } from "./PlayerSynced.js";
+export type SyncedEntity = SyncedDeputy | SyncedOutlaw | SyncedPlayer;
 /** Manages all synced entities and dispatches incoming EntityUpdate messages. */
 export declare class EntityManager {
     private _entities;
@@ -17,14 +18,17 @@ export declare class EntityManager {
     private _onSpawn;
     private _onUpdate;
     private _onRemove;
-    private _characterCtor;
-    private _projectileCtor;
+    private _deputyCtor;
+    private _outlawCtor;
+    private _playerCtor;
     get(entityId: number): SyncedEntity | undefined;
     getAll(): ReadonlyMap<number, SyncedEntity>;
-    /** Return the Character entity with the given id, if present. */
-    getCharacter(entityId: number): SyncedCharacter | undefined;
-    /** Return the Projectile entity with the given id, if present. */
-    getProjectile(entityId: number): SyncedProjectile | undefined;
+    /** Return the Deputy entity with the given id, if present. */
+    getDeputy(entityId: number): SyncedDeputy | undefined;
+    /** Return the Outlaw entity with the given id, if present. */
+    getOutlaw(entityId: number): SyncedOutlaw | undefined;
+    /** Return the Player entity with the given id, if present. */
+    getPlayer(entityId: number): SyncedPlayer | undefined;
     /** Register a spawn listener. Returns an unsubscribe function. */
     onSpawn(fn: (entity: SyncedEntity) => void): () => void;
     /** Register an update listener. Returns an unsubscribe function. */
@@ -49,15 +53,20 @@ export declare class EntityManager {
      */
     clear(): void;
     /**
-     * Register a custom subclass for Character entity logic.
+     * Register a custom subclass for Deputy entity logic.
      * Phaser presentation should use an entity-view registry instead.
      */
-    registerCharacter(ctor: new (entityId: number) => SyncedCharacter): void;
+    registerDeputy(ctor: new (entityId: number) => SyncedDeputy): void;
     /**
-     * Register a custom subclass for Projectile entity logic.
+     * Register a custom subclass for Outlaw entity logic.
      * Phaser presentation should use an entity-view registry instead.
      */
-    registerProjectile(ctor: new (entityId: number) => SyncedProjectile): void;
+    registerOutlaw(ctor: new (entityId: number) => SyncedOutlaw): void;
+    /**
+     * Register a custom subclass for Player entity logic.
+     * Phaser presentation should use an entity-view registry instead.
+     */
+    registerPlayer(ctor: new (entityId: number) => SyncedPlayer): void;
     /**
      * Process a decoded EntityUpdate from the server.
      * Creates, updates, or removes entities and fires the appropriate callback.
@@ -89,10 +98,12 @@ export declare class EntityManager {
      */
     private _replayHeldCompact;
     private _isStale;
-    private _applyStateCharacter;
-    private _applyDeltaCharacter;
-    private _applyStateProjectile;
-    private _applyDeltaProjectile;
+    private _applyStateDeputy;
+    private _applyDeltaDeputy;
+    private _applyStateOutlaw;
+    private _applyDeltaOutlaw;
+    private _applyStatePlayer;
+    private _applyDeltaPlayer;
 }
 /** Build a Input command targeting the given entity. */
 export declare function buildInputCommand(entityId: number, action: number, dx: number, dy: number, life: number, seq: number): {

@@ -10,24 +10,29 @@ import {
   type GolemPlugin,
 } from "golem-phaser";
 import type { Client } from "../protocol/client.js";
-import { SyncedCharacter } from "../protocol/CharacterSynced.js";
-import { SyncedProjectile } from "../protocol/ProjectileSynced.js";
-import type { ImpactEvent, NoticeEvent } from "../protocol/events_pb.js";
+import { SyncedDeputy } from "../protocol/DeputySynced.js";
+import { SyncedOutlaw } from "../protocol/OutlawSynced.js";
+import { SyncedPlayer } from "../protocol/PlayerSynced.js";
+import type { ImpactEvent, NoticeEvent, ShotLaunchedEvent, ShotStoppedEvent } from "../protocol/events_pb.js";
 
 /** Per-entity builders with generated state and event payload types. */
 export interface EntityViewBuilders {
-  Character: EntityViewBuilder<
-    SyncedCharacter
+  Deputy: EntityViewBuilder<
+    SyncedDeputy
   >;
-  Projectile: EntityViewBuilder<
-    SyncedProjectile
+  Outlaw: EntityViewBuilder<
+    SyncedOutlaw
+  >;
+  Player: EntityViewBuilder<
+    SyncedPlayer
   >;
 }
 
 /** A complete Phaser presentation choice for every generated entity type. */
 export interface EntityViewDefinitions {
-  Character: EntityViewDefinition<SyncedCharacter>;
-  Projectile: EntityViewDefinition<SyncedProjectile>;
+  Deputy: EntityViewDefinition<SyncedDeputy>;
+  Outlaw: EntityViewDefinition<SyncedOutlaw>;
+  Player: EntityViewDefinition<SyncedPlayer>;
 }
 
 /**
@@ -38,11 +43,14 @@ export function defineEntityViews(
   build: (views: EntityViewBuilders) => EntityViewDefinitions,
 ): EntityViewRegistry<Client> {
   const builders: EntityViewBuilders = {
-    Character: createEntityViewBuilder<
-      SyncedCharacter
+    Deputy: createEntityViewBuilder<
+      SyncedDeputy
     >(),
-    Projectile: createEntityViewBuilder<
-      SyncedProjectile
+    Outlaw: createEntityViewBuilder<
+      SyncedOutlaw
+    >(),
+    Player: createEntityViewBuilder<
+      SyncedPlayer
     >(),
   };
   const definitions = build(builders);
@@ -50,14 +58,19 @@ export function defineEntityViews(
   return createEntityViewRegistry<Client>({
     registrations: [
       {
-        matches: (entity): entity is SyncedCharacter =>
-          entity instanceof SyncedCharacter,
-        definition: definitions.Character,
+        matches: (entity): entity is SyncedDeputy =>
+          entity instanceof SyncedDeputy,
+        definition: definitions.Deputy,
       },
       {
-        matches: (entity): entity is SyncedProjectile =>
-          entity instanceof SyncedProjectile,
-        definition: definitions.Projectile,
+        matches: (entity): entity is SyncedOutlaw =>
+          entity instanceof SyncedOutlaw,
+        definition: definitions.Outlaw,
+      },
+      {
+        matches: (entity): entity is SyncedPlayer =>
+          entity instanceof SyncedPlayer,
+        definition: definitions.Player,
       },
     ],
     entities: (client) => client.entities.getAll().values(),

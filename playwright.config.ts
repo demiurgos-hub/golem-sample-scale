@@ -9,7 +9,7 @@ export default defineConfig({
     viewport: { width: 1280, height: 720 },
     screenshot: "only-on-failure",
   },
-  webServer: ["smoke", "empty"].map((profile, i) => {
+  webServer: ["nearby", "empty"].map((profile, i) => {
     const addr = "127.0.0.1:" + (8125 + i);
     return {
       command: "go run ./cmd/server -profile " + profile,
