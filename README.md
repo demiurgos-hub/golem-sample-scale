@@ -29,6 +29,7 @@ Find the **turquoise scarf and white ring**. Deputies wear gold stars, and outla
 | Space | Strike an outlaw within 1.5 tiles for 50 damage. Hold to repeat. |
 | F | Fire at an outlaw within 10 tiles for 25 damage. Hold to repeat. |
 | E | Restore 25 HP to a wounded player within 3 tiles. |
+| − / + or mouse wheel | Zoom out or in through 100%, 75% and 50%. Press **0** to reset. |
 | I | Toggle the **Inside Golem** panel. |
 | H | Hide or restore the HUD. |
 
@@ -36,8 +37,8 @@ Find the **turquoise scarf and white ring**. Deputies wear gold stars, and outla
 
 Open the game in two browser windows and press **I** in each. Each window has its own avatar ID. The player, outlaw, deputy, and projectile counts come from that client's entity manager. The tick rate and 99th-percentile tick time come from the shared [server metrics](internal/game/metrics.go).
 
-1. Start with both players together. Leave one by the post office and walk the other east along the road.
-2. Watch **Players** in the first window. The other player can walk off screen and still count as nearby. Once the players are more than **28 tiles** apart, Golem removes the distant avatar from the first client.
+1. Start with both players together. Leave one by the post office and press **−** twice in that window. At **50%** the view spans 64 × 36 tiles, enough to see the field of interest boundary along the road. Zoom changes only the camera.
+2. Walk the other player east along the road. Watch the avatar and the **Players** count in the first window. Once the players are more than **28 tiles** apart, the distant avatar disappears while the road is still in view.
 3. Walk back. Within **24 tiles**, the avatar returns with its current position and health. The four-tile gap keeps entities from repeatedly appearing and disappearing when players move along the boundary.
 
 To try this without NPCs, stop the demo and run `go run ./cmd/server -profile empty` after the client has been built. Reload both windows. The [browser tests](tests/frontier.spec.ts) repeat the same experiment and check what a new player sees when joining while a projectile is in flight.

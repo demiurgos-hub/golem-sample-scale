@@ -350,16 +350,21 @@ export function chunks(scene: Phaser.Scene, map: Uint8Array) {
   // Keep nearest-neighbor samples off exact texel boundaries at half and
   // quarter zoom steps. Otherwise Canvas can pick alternating rows as it pans.
   const inset = 1 / 64;
-  return (x: number, y: number) => {
+  return (cam: Phaser.Cameras.Scene2D.Camera) => {
+    // worldView is from the previous frame until Phaser's preRender.
+    const x = cam.scrollX + cam.width / 2,
+      y = cam.scrollY + cam.height / 2;
+    const halfWidth = cam.displayWidth / 2 + 10,
+      halfHeight = cam.displayHeight / 2 + 10;
     const keep = new Set<string>();
     for (
-      let j = Math.max(0, Math.floor((y - 190) / 320));
-      j <= Math.min(63, Math.floor((y + 190) / 320));
+      let j = Math.max(0, Math.floor((y - halfHeight) / 320));
+      j <= Math.min(63, Math.floor((y + halfHeight) / 320));
       j++
     )
       for (
-        let i = Math.max(0, Math.floor((x - 330) / 320));
-        i <= Math.min(63, Math.floor((x + 330) / 320));
+        let i = Math.max(0, Math.floor((x - halfWidth) / 320));
+        i <= Math.min(63, Math.floor((x + halfWidth) / 320));
         i++
       ) {
         const key = "land-" + i + "-" + j;

@@ -19,10 +19,45 @@ const el = (id: string) => document.getElementById(id)!;
 const viewWidth = 640,
   viewHeight = 360;
 
-// Keep the same world view, but draw directly into the display's pixel grid.
+// Keep the selected world view, but draw directly into the display's pixel grid.
 // Stretching a small canvas makes thin details shimmer at fractional scales.
 function fitCamera(scene: Phaser.Scene) {
   const cam = scene.cameras.main;
+  let zoom = 1;
+  function applyZoom() {
+    cam.setZoom(
+      (cam.width / viewWidth) * zoom,
+      (cam.height / viewHeight) * zoom,
+    );
+    el("zoom").textContent = zoom * 100 + "%";
+  }
+  function step(direction: number) {
+    zoom = Phaser.Math.Clamp(zoom + direction * 0.25, 0.5, 1);
+    applyZoom();
+  }
+  function key(e: KeyboardEvent) {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+    if (e.key === "-") step(-1);
+    if (e.key === "+" || e.key === "=") step(1);
+    if (e.key === "0") {
+      zoom = 1;
+      applyZoom();
+    }
+  }
+  // Accumulate small trackpad deltas so they don't skip through every level.
+  let delta = 0,
+    lastWheel = 0;
+  function wheel(e: WheelEvent) {
+    if (e.metaKey || e.ctrlKey || e.altKey || !e.deltaY) return;
+    e.preventDefault();
+    if (e.timeStamp - lastWheel > 200 || delta * e.deltaY < 0) delta = 0;
+    lastWheel = e.timeStamp;
+    delta += e.deltaY;
+    if (e.deltaMode !== WheelEvent.DOM_DELTA_PIXEL || Math.abs(delta) >= 60) {
+      step(-Math.sign(delta));
+      delta = 0;
+    }
+  }
   const resize = () => {
     const rect = el("game").getBoundingClientRect();
     // The browser snaps both edges independently when the stage is centered.
@@ -35,13 +70,19 @@ function fitCamera(scene: Phaser.Scene) {
     const factor = Math.ceil(w / 2880);
     const width = Math.round(w / factor),
       height = Math.round(h / factor);
-    if (width === cam.width && height === cam.height) return;
-    scene.scale.resize(width, height);
-    cam.setZoom(width / viewWidth, height / viewHeight);
+    if (width !== cam.width || height !== cam.height)
+      scene.scale.resize(width, height);
+    applyZoom();
   };
   resize();
   addEventListener("resize", resize);
-  scene.events.once("shutdown", () => removeEventListener("resize", resize));
+  addEventListener("keydown", key);
+  el("stage").addEventListener("wheel", wheel, { passive: false });
+  scene.events.once("shutdown", () => {
+    removeEventListener("resize", resize);
+    removeEventListener("keydown", key);
+    el("stage").removeEventListener("wheel", wheel);
+  });
   // Phaser's pixelArt default rounds in world units and pads each image.
   cam.roundPixels = false;
   return cam.setBounds(0, 0, 1024 * T, 1024 * T);
@@ -216,10 +257,10 @@ class Frontier extends Phaser.Scene {
       const me = animate(this, time, dt);
       if (!me) return;
       cam.centerOn(
-        snapCenter(me.x, viewWidth, cam.zoomX),
-        snapCenter(me.y, viewHeight, cam.zoomY),
+        snapCenter(me.x, cam.displayWidth, cam.zoomX),
+        snapCenter(me.y, cam.displayHeight, cam.zoomY),
       );
-      render(cam.scrollX + cam.width / 2, cam.scrollY + cam.height / 2);
+      render(cam);
       if (!me.visible) {
         el("notice").hidden = false;
         el("notice").textContent = "Returning to town…";

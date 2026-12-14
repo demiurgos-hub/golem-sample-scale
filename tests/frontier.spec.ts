@@ -68,6 +68,46 @@ test("camera pans in display pixels between batched position updates", async ({
   await page.close();
 });
 
+test("zoom steps keep the terrain in view across resizes", async ({ page }) => {
+  await join(page, 8126);
+  const checkView = async (percent: number) => {
+    await expect(page.locator("#zoom")).toHaveText(percent + "%");
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const { scene } = window.probe;
+          const view = scene.cameras.main.worldView;
+          for (const x of [view.left, view.right - 1])
+            for (const y of [view.top, view.bottom - 1])
+              if (
+                !scene.textures.exists(
+                  `land-${Math.floor(x / 320)}-${Math.floor(y / 320)}`,
+                )
+              )
+                return null;
+          return [Math.round(view.width), Math.round(view.height)];
+        }),
+      )
+      .toEqual([Math.round(64000 / percent), Math.round(36000 / percent)]);
+  };
+  await checkView(100);
+  await page.keyboard.press("-");
+  await checkView(75);
+  await page.mouse.move(640, 360);
+  await page.mouse.wheel(0, 100);
+  await checkView(50);
+  await page.keyboard.press("-");
+  await checkView(50);
+  await page.setViewportSize({ width: 960, height: 540 });
+  await expect(page.locator("canvas")).toHaveAttribute("width", "960");
+  await checkView(50);
+  await page.keyboard.press("Shift+Equal");
+  await checkView(75);
+  await page.keyboard.press("0");
+  await checkView(100);
+  await page.evaluate(() => window.probe.scene.golem.disconnect());
+});
+
 test("real manager hysteresis, current re-entry state and disconnect", async ({
   browser,
 }) => {
@@ -78,6 +118,8 @@ test("real manager hysteresis, current re-entry state and disconnect", async ({
   expect(id).not.toBe(other);
   await expect.poll(() => members(a)).toContain(other);
   const ids = await members(a);
+  for (let i = 0; i < 2; i++) await a.keyboard.press("-");
+  await expect(a.locator("#zoom")).toHaveText("50%");
   await a.keyboard.press("i");
   await expect(a.locator("#data")).toContainText("#" + id);
   await expect(a.locator("#data")).toContainText("Hz");
