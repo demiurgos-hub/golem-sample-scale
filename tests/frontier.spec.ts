@@ -24,6 +24,50 @@ function members(page: Page) {
     Array.from(window.probe.client.entities.getAll().keys()).sort(),
   );
 }
+test("camera pans in display pixels between batched position updates", async ({
+  browser,
+}) => {
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 720 },
+    deviceScaleFactor: 1.5,
+  });
+  const id = await join(page, 8126);
+  const canvas = page.locator("canvas");
+  await expect(canvas).toHaveAttribute("width", "1920");
+  const steps = await page.evaluate((id) => {
+    const { scene } = window.probe;
+    const cam = scene.cameras.main;
+    const rider = scene.children.getByName(
+      "actor-" + id,
+    ) as Phaser.GameObjects.Container & { targetX: number };
+    const dt = 1000 / 60;
+    const start = rider.x;
+    const offsets = [];
+    // Two ticks arrive together every other frame, followed by a stop.
+    for (let frame = 0; frame < 7; frame++) {
+      if (frame < 6 && frame % 2 === 0) rider.targetX += (2 * 100) / 60;
+      scene.update(scene.time.now + frame * dt, dt);
+      offsets.push(Math.round((cam.midPoint.x - start) * cam.zoomX));
+    }
+    return offsets;
+  }, id);
+  expect(steps).toEqual([5, 10, 15, 20, 25, 30, 30]);
+
+  await page.setViewportSize({ width: 960, height: 540 });
+  await expect(canvas).toHaveAttribute("width", "1440");
+  await expect(canvas).toHaveAttribute("height", "810");
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const { worldView } = window.probe.scene.cameras.main;
+        return [worldView.width, worldView.height];
+      }),
+    )
+    .toEqual([640, 360]);
+  await page.evaluate(() => window.probe.scene.golem.disconnect());
+  await page.close();
+});
+
 test("real manager hysteresis, current re-entry state and disconnect", async ({
   browser,
 }) => {

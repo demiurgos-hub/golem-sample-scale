@@ -16,6 +16,41 @@ import { chunks, T } from "./art";
 import "./style.css";
 
 const el = (id: string) => document.getElementById(id)!;
+const viewWidth = 640,
+  viewHeight = 360;
+
+// Keep the same world view, but draw directly into the display's pixel grid.
+// Stretching a small canvas makes thin details shimmer at fractional scales.
+function fitCamera(scene: Phaser.Scene) {
+  const cam = scene.cameras.main;
+  const resize = () => {
+    const rect = el("game").getBoundingClientRect();
+    // The browser snaps both edges independently when the stage is centered.
+    const pixel = (v: number) => Math.round(v * devicePixelRatio);
+    const w = pixel(rect.right) - pixel(rect.left),
+      h = pixel(rect.bottom) - pixel(rect.top);
+    if (!w || !h) return;
+    // Bound Canvas fill cost on large displays using whole-number upscaling
+    // (e.g. 1920 × 1080 at 2x on a 4K screen).
+    const factor = Math.ceil(w / 2880);
+    const width = Math.round(w / factor),
+      height = Math.round(h / factor);
+    if (width === cam.width && height === cam.height) return;
+    scene.scale.resize(width, height);
+    cam.setZoom(width / viewWidth, height / viewHeight);
+  };
+  resize();
+  addEventListener("resize", resize);
+  scene.events.once("shutdown", () => removeEventListener("resize", resize));
+  // Phaser's pixelArt default rounds in world units and pads each image.
+  cam.roundPixels = false;
+  return cam.setBounds(0, 0, 1024 * T, 1024 * T);
+}
+
+function snapCenter(value: number, size: number, zoom: number) {
+  return Math.round((value - size / 2) * zoom) / zoom + size / 2;
+}
+
 function local(c: Client) {
   for (const e of c.entities.getAll().values())
     if (e instanceof SyncedCharacter && e.self) return e;
@@ -175,16 +210,16 @@ class Frontier extends Phaser.Scene {
     });
     c.events.onImpact((e) => impact(this, e.victim, e.amount));
     diagnostics(c);
-    const cam = this.cameras.main.setBounds(0, 0, 1024 * T, 1024 * T);
-    cam.roundPixels = true;
+    const cam = fitCamera(this);
     const render = chunks(this, map);
     this.draw = (time, dt) => {
       const me = animate(this, time, dt);
       if (!me) return;
-      const x = Math.round(me.x),
-        y = Math.round(me.y);
-      cam.centerOn(x, y);
-      render(x, y);
+      cam.centerOn(
+        snapCenter(me.x, viewWidth, cam.zoomX),
+        snapCenter(me.y, viewHeight, cam.zoomY),
+      );
+      render(cam.scrollX + cam.width / 2, cam.scrollY + cam.height / 2);
       if (!me.visible) {
         el("notice").hidden = false;
         el("notice").textContent = "Returning to town…";
@@ -204,11 +239,10 @@ async function start() {
   new Phaser.Game({
     parent: "game",
     type: Phaser.CANVAS,
-    width: 640,
-    height: 360,
+    width: viewWidth,
+    height: viewHeight,
     scene: [Frontier],
     pixelArt: true,
-    roundPixels: true,
     audio: { noAudio: true },
     banner: false,
     backgroundColor: "#102832",

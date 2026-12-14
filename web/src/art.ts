@@ -347,6 +347,9 @@ function terrain(c: C, map: Uint8Array, ox: number, oy: number) {
 }
 export function chunks(scene: Phaser.Scene, map: Uint8Array) {
   const active = new Map<string, Phaser.GameObjects.Image>();
+  // Keep nearest-neighbor samples off exact texel boundaries at half and
+  // quarter zoom steps. Otherwise Canvas can pick alternating rows as it pans.
+  const inset = 1 / 64;
   return (x: number, y: number) => {
     const keep = new Set<string>();
     for (
@@ -368,7 +371,7 @@ export function chunks(scene: Phaser.Scene, map: Uint8Array) {
         active.set(
           key,
           scene.add
-            .image(i * 320, j * 320, key)
+            .image(i * 320 + inset, j * 320 + inset, key)
             .setDepth(-10)
             .setOrigin(0),
         );

@@ -2,7 +2,9 @@ import Phaser from "phaser";
 import { defineEntityViews } from "./phaser/GolemPhaser";
 import { SyncedCharacter } from "./protocol/CharacterSynced";
 import { SyncedProjectile } from "./protocol/ProjectileSynced";
-import { scale } from "./art";
+import { scale, T } from "./art";
+
+const walkSpeed = 5 * T; // pixels per second, matching game.Speed
 
 // Small directional paper dolls, drawn once per frame into a shared atlas.
 export function sprites(s: Phaser.Scene) {
@@ -163,9 +165,17 @@ class Rider extends Phaser.GameObjects.Container {
     this.visible = e.hp > 0;
   }
   animate(time: number, dt: number) {
-    const a = 1 - Math.exp(-dt / 48);
-    this.x += (this.targetX - this.x) * a;
-    this.y += (this.targetY - this.y) * a;
+    const dx = this.targetX - this.x,
+      dy = this.targetY - this.y;
+    let a = 1 - Math.exp(-dt / 48);
+    if (this.entity.self && (dx || dy)) {
+      // Play out batched positions at walking speed. Keep exponential catch-up
+      // for larger gaps and never advance beyond the last server position.
+      const step = (walkSpeed * dt) / 1000;
+      a = Math.min(1, Math.max(a, step / Math.hypot(dx, dy)));
+    }
+    this.x += dx * a;
+    this.y += dy * a;
     this.setDepth(this.y + (this.entity.self ? 3 : 0));
     this.sprite.setFrame(
       (this.entity.self ? 0 : this.entity.kind) * 12 +
