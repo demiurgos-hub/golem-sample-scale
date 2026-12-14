@@ -1,0 +1,7 @@
+entity: Character
+persistent: false
+vars:
+  kind: { type: int32, tag: 1 }
+  hp: { type: int32, tag: 2 }
+  self: { type: bool, tag: 3, visibility: owner }
+  life: { type: int32, tag: 4 }

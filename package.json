@@ -1,0 +1,29 @@
+{
+  "name": "golem-sample-scale",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "demo": "npm run build && go run ./cmd/server",
+    "build": "vite build web",
+    "check": "tsc --noEmit && go tool golem-bake --check",
+    "test": "node --test tests/*.test.mjs",
+    "test:browser": "npm run build && playwright test"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-mono": "5.3.2",
+    "@fontsource/rye": "5.3.1",
+    "golem-engine": "0.4.0",
+    "golem-phaser": "0.4.0",
+    "phaser": "4.3.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@types/node": "24.10.1",
+    "prettier": "3.6.2",
+    "typescript": "5.9.3",
+    "vite": "8.4.2"
+  }
+}

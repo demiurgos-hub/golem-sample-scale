@@ -1,0 +1,9 @@
+command: Input
+target: entity
+entity_type: Character
+fields:
+  seq: int32
+  life: int32
+  dx: float
+  dy: float
+  action: int32

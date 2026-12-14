@@ -1,0 +1,145 @@
+@import "@fontsource/rye/latin-400.css";
+@import "@fontsource/ibm-plex-mono/latin-600.css";
+:root {
+  color: #fff1d0;
+  background: #102832;
+  font:
+    600 min(1.05vw, 1.87vh) "IBM Plex Mono",
+    monospace;
+  --gold: #ffb52e;
+  --mint: #39ccaa;
+}
+body {
+  margin: 0;
+  display: grid;
+  place-items: center;
+  height: 100dvh;
+  overflow: hidden;
+}
+main {
+  width: min(100vw, 177.77778vh);
+  aspect-ratio: 16/9;
+  position: relative;
+  user-select: none;
+}
+#game,
+canvas {
+  width: 100% !important;
+  height: 100% !important;
+  image-rendering: pixelated;
+  display: block;
+}
+[hidden],
+.off .hud,
+.off .online {
+  display: none !important;
+}
+.plate {
+  position: absolute;
+  background: #102832f5;
+  box-shadow:
+    0 0.25em #542b2f6b,
+    inset 0 0 0 1px #fff1d029;
+  border-radius: 0.35em;
+}
+header,
+#status,
+footer {
+  display: flex;
+  align-items: center;
+}
+header {
+  left: 1.55%;
+  top: 2.8%;
+  padding: 0.85em 1.3em 0.95em 1.55em;
+  gap: 1.25em;
+}
+.brand {
+  width: 1.85em;
+  height: 1.85em;
+  border: 0.23em solid var(--gold);
+  transform: rotate(45deg);
+  display: grid;
+  place-items: center;
+}
+.brand b {
+  width: 0.9em;
+  height: 0.9em;
+  background: var(--gold);
+  transform: rotate(-45deg);
+}
+small {
+  color: var(--gold);
+  font-size: 0.8em;
+  letter-spacing: 0.18em;
+}
+h1,
+h2 {
+  font:
+    400 1.75em/1.1 "Rye",
+    serif;
+  margin: 0.17em 0 0;
+}
+#status {
+  right: 1.55%;
+  top: 2.8%;
+  padding: 0.83em 1em;
+  gap: 0.7em;
+}
+i {
+  border-radius: 50%;
+  width: 0.65em;
+  height: 0.65em;
+  background: #f57558;
+}
+.online i {
+  background: var(--mint);
+  box-shadow: 0 0 0 0.22em #39ccaa25;
+}
+#transport:not(:empty) {
+  border-left: 1px solid #fff1d044;
+  padding-left: 0.8em;
+  color: var(--mint);
+}
+footer,
+#notice {
+  bottom: 2.8%;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  gap: 1.6em;
+  padding: 0.95em 1.35em;
+}
+kbd {
+  font: inherit;
+  background: #fff1d013;
+  border: 1px solid #fff1d03b;
+  border-bottom-width: 2px;
+  border-radius: 0.26em;
+  padding: 0.12em 0.45em;
+  margin-right: 0.16em;
+  color: var(--gold);
+}
+aside {
+  right: 1.55%;
+  top: 11.5%;
+  width: 17em;
+  padding: 1.05em 1.3em;
+}
+h2 {
+  font-size: 1.4em;
+  color: var(--gold);
+  margin: 0 0 0.65em;
+}
+#data div {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.29em 0;
+}
+#data b {
+  color: var(--mint);
+}
+#notice {
+  bottom: 13%;
+  padding: 0.6em 1em;
+}

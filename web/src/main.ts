@@ -1,0 +1,238 @@
+import Phaser from "phaser";
+import {
+  GolemPlugin,
+  GOLEM_PLUGIN_KEY,
+  GOLEM_PLUGIN_MAPPING,
+  type GolemConnectionStatus,
+} from "golem-phaser";
+import {
+  connectPlanFromRealtimeConfig,
+  fetchRealtimeConfig,
+} from "golem-engine";
+import { createClient, sendInputOrdered, type Client } from "./protocol/client";
+import { SyncedCharacter } from "./protocol/CharacterSynced";
+import { views, animate, sprites, impact } from "./views";
+import { chunks, T } from "./art";
+import "./style.css";
+
+const el = (id: string) => document.getElementById(id)!;
+function local(c: Client) {
+  for (const e of c.entities.getAll().values())
+    if (e instanceof SyncedCharacter && e.self) return e;
+}
+function controls(c: Client) {
+  const held = new Set<string>();
+  let seq = 0,
+    selected = "",
+    timer = 0;
+  const actions: Record<string, number> = { Space: 1, KeyF: 2, KeyE: 3 };
+  function send(action = 0) {
+    const me = local(c);
+    if (!c.connected || !me || !me.hp) return;
+    const down = (key: string, arrow: string) =>
+      Number(held.has(key) || held.has(arrow));
+    const dx = down("KeyD", "ArrowRight") - down("KeyA", "ArrowLeft");
+    const dy = down("KeyS", "ArrowDown") - down("KeyW", "ArrowUp");
+    sendInputOrdered(c, me.entityId, action, dx, dy, me.life, ++seq);
+  }
+  function reset() {
+    held.clear();
+    selected = "";
+    clearInterval(timer);
+    send();
+  }
+  function key(e: KeyboardEvent) {
+    const k = e.code,
+      press = e.type === "keydown";
+    if (press && (e.metaKey || e.ctrlKey || e.altKey || e.repeat)) return;
+    if (press && k === "KeyI") {
+      el("inside").hidden = !el("inside").hidden;
+      return;
+    }
+    if (press && k === "KeyH") {
+      el("stage").classList.toggle("off");
+      return;
+    }
+    if (
+      !actions[k] &&
+      ![
+        "KeyA",
+        "KeyW",
+        "KeyS",
+        "KeyD",
+        "ArrowLeft",
+        "ArrowUp",
+        "ArrowDown",
+        "ArrowRight",
+      ].includes(k)
+    )
+      return;
+    e.preventDefault();
+    if (actions[k]) {
+      if (press || selected === k) {
+        clearInterval(timer);
+        selected = "";
+      }
+      if (press && c.connected) {
+        selected = k;
+        send(actions[k]);
+        if (k !== "KeyE")
+          timer = window.setInterval(
+            () => send(actions[k]),
+            k === "Space" ? 750 : 1000,
+          );
+      }
+    } else {
+      if (press && c.connected) held.add(k);
+      else held.delete(k);
+      send();
+    }
+  }
+  addEventListener("keydown", key);
+  addEventListener("keyup", key);
+  addEventListener("blur", reset);
+  setInterval(() => {
+    if (held.size) send();
+  }, 100);
+  return reset;
+}
+
+function status(s: GolemConnectionStatus) {
+  const online = s.type === "connected";
+  el("status").classList.toggle("online", online);
+  el("link").textContent = online
+    ? "Connected"
+    : s.type === "connecting"
+      ? "Connecting"
+      : s.type === "reconnecting"
+        ? "Reconnecting"
+        : "Disconnected · reload to retry";
+  el("transport").textContent = online
+    ? s.transport === "websocket"
+      ? "WebSocket"
+      : "WebTransport"
+    : "";
+}
+function diagnostics(c: Client) {
+  let pulse: { Hz: number; P99: number } | null = null;
+  async function sample() {
+    if (!el("inside").hidden)
+      try {
+        pulse = await (await fetch("/api/pulse")).json();
+      } catch {
+        pulse = null;
+      }
+  }
+  setInterval(sample, 1000);
+  setInterval(() => {
+    if (el("inside").hidden) return;
+    const n = [0, 0, 0, 0];
+    for (const e of c.entities.getAll().values())
+      n[e instanceof SyncedCharacter ? e.kind : 0]++;
+    const rows = {
+      Avatar: "#" + (local(c)?.entityId ?? "—"),
+      Transport: el("transport").textContent,
+      Players: n[1],
+      Outlaws: n[2],
+      Deputies: n[3],
+      Projectiles: n[0],
+      "Tick rate": pulse ? pulse.Hz.toFixed(1) + " Hz" : "—",
+      "Tick p99": pulse ? pulse.P99.toFixed(2) + " ms" : "—",
+    };
+    el("data").innerHTML = Object.entries(rows)
+      .map(([k, v]) => "<div>" + k + "<b>" + v + "</b></div>")
+      .join("");
+  }, 180);
+}
+class Frontier extends Phaser.Scene {
+  draw?: (t: number, d: number) => void;
+  create() {
+    const plugin = this.golem,
+      c = plugin.client,
+      reset = controls(c);
+    plugin.onStatus((s) => {
+      status(s);
+      if (s.type !== "connected") reset();
+    });
+    if (c.connectedTransport)
+      status({ type: "connected", transport: c.connectedTransport });
+    addEventListener("pagehide", () => plugin.disconnect());
+    addEventListener("pageshow", (e) => {
+      if (e.persisted) void plugin.connect();
+    });
+    sprites(this);
+    const mount = plugin.mount(this, views());
+    if (location.search.includes("probe"))
+      Object.assign(window, {
+        probe: { client: c, scene: this, mount, local: () => local(c) },
+      });
+    let fade = 0;
+    c.events.onNotice((e) => {
+      el("notice").hidden = false;
+      el("notice").textContent = e.message;
+      clearTimeout(fade);
+      fade = window.setTimeout(() => (el("notice").hidden = true), 750);
+    });
+    c.events.onImpact((e) => impact(this, e.victim, e.amount));
+    diagnostics(c);
+    const cam = this.cameras.main.setBounds(0, 0, 1024 * T, 1024 * T);
+    cam.roundPixels = true;
+    const render = chunks(this, map);
+    this.draw = (time, dt) => {
+      const me = animate(this, time, dt);
+      if (!me) return;
+      const x = Math.round(me.x),
+        y = Math.round(me.y);
+      cam.centerOn(x, y);
+      render(x, y);
+      if (!me.visible) {
+        el("notice").hidden = false;
+        el("notice").textContent = "Returning to town…";
+        clearTimeout(fade);
+        fade = window.setTimeout(() => (el("notice").hidden = true), 300);
+      }
+    };
+  }
+  update(t: number, d: number) {
+    this.draw?.(t, d);
+  }
+}
+let map: Uint8Array;
+async function start() {
+  map = new Uint8Array(await (await fetch("/api/map")).arrayBuffer());
+  if (map.length !== 1024 ** 2) throw Error("Map unavailable");
+  new Phaser.Game({
+    parent: "game",
+    type: Phaser.CANVAS,
+    width: 640,
+    height: 360,
+    scene: [Frontier],
+    pixelArt: true,
+    roundPixels: true,
+    audio: { noAudio: true },
+    banner: false,
+    backgroundColor: "#102832",
+    plugins: {
+      global: [
+        {
+          key: GOLEM_PLUGIN_KEY,
+          plugin: GolemPlugin,
+          mapping: GOLEM_PLUGIN_MAPPING,
+          start: true,
+          data: {
+            createClient,
+            connectionOptions: async () =>
+              connectPlanFromRealtimeConfig(
+                await fetchRealtimeConfig("/api/realtime-config"),
+              ),
+            maxReconnectAttempts: 5,
+            reconnectBaseDelay: 500,
+          },
+        },
+      ],
+    },
+  });
+}
+start().catch((e) => {
+  el("link").textContent = "Load failed · " + e;
+});

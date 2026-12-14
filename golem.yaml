@@ -1,0 +1,17 @@
+simulation:
+  dimensions: 2
+proto:
+  package: frontier
+  out: internal/generated/entities.proto
+integrations:
+  go-server:
+    out: internal/generated/server
+    package: server
+  go-client:
+    out: internal/generated/client
+    package: client
+  js-client:
+    out: web/src/protocol
+  phaser:
+    out: web/src/phaser
+    protocol_import: "../protocol/"

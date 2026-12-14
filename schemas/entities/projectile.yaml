@@ -1,0 +1,6 @@
+entity: Projectile
+persistent: false
+vars:
+  source: { type: int64, tag: 1 }
+  vx: { type: float, tag: 2 }
+  vy: { type: float, tag: 3 }

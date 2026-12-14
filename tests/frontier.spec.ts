@@ -1,0 +1,176 @@
+import { expect, test, type Page } from "@playwright/test";
+import type { Client } from "../web/src/protocol/client";
+import type { SyncedCharacter } from "../web/src/protocol/CharacterSynced";
+declare global {
+  interface Window {
+    probe: {
+      client: Client;
+      local: () => SyncedCharacter;
+      scene: Phaser.Scene;
+    };
+  }
+}
+const url = (port: number) => "http://127.0.0.1:" + port + "/?probe";
+async function join(page: Page, port: number) {
+  await page.goto(url(port));
+  await page.waitForFunction(() => window.probe?.local());
+  return page.evaluate(() => window.probe.local().entityId);
+}
+function x(page: Page) {
+  return page.evaluate(() => window.probe.local().posX / 16);
+}
+function members(page: Page) {
+  return page.evaluate(() =>
+    Array.from(window.probe.client.entities.getAll().keys()).sort(),
+  );
+}
+test("real manager hysteresis, current re-entry state and disconnect", async ({
+  browser,
+}) => {
+  const a = await browser.newPage(),
+    b = await browser.newPage();
+  const id = await join(a, 8126),
+    other = await join(b, 8126);
+  expect(id).not.toBe(other);
+  await expect.poll(() => members(a)).toContain(other);
+  const ids = await members(a);
+  await a.keyboard.press("i");
+  await expect(a.locator("#data")).toContainText("#" + id);
+  await expect(a.locator("#data")).toContainText("Hz");
+  expect(await members(a)).toEqual(ids);
+  await a.keyboard.press("h");
+  await expect(a.locator("header")).toBeHidden();
+  expect(await members(a)).toEqual(ids);
+  await a.keyboard.press("h");
+  const origin = await x(a);
+  const travel = async (key: string, bound: number) => {
+    await b.keyboard.down(key);
+    await b.waitForFunction(
+      ([origin, bound, direction]) =>
+        (window.probe.local().posX / 16 - origin - bound) * direction >= 0,
+      [origin, bound, key === "d" ? 1 : -1],
+    );
+    await b.keyboard.up(key);
+    await b.waitForTimeout(200);
+  };
+  await travel("d", 25);
+  expect(await members(a)).toContain(other);
+  await travel("d", 29);
+  await expect.poll(() => members(a)).not.toContain(other);
+  await travel("a", 26);
+  expect(await members(a)).not.toContain(other);
+  await travel("a", 23);
+  await expect.poll(() => members(a)).toContain(other);
+  const position = await x(b);
+  await expect
+    .poll(() =>
+      a.evaluate(
+        (n) => window.probe.client.entities.getCharacter(n)?.posX,
+        other,
+      ),
+    )
+    .toBeCloseTo(position * 16, 1);
+  await b.evaluate(() => window.probe.scene.golem.disconnect());
+  await expect.poll(() => members(a)).toEqual([id]);
+  await expect
+    .poll(() =>
+      a.evaluate(
+        (n) => !!window.probe.scene.children.getByName("actor-" + n),
+        other,
+      ),
+    )
+    .toBe(false);
+  await a.close();
+  await b.close();
+});
+
+test("in-flight late join, synchronized movement, HP and removal", async ({
+  browser,
+}) => {
+  const a = await browser.newPage(),
+    b = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  const errors: string[] = [];
+  for (const page of [a, b])
+    page.on("pageerror", (err) => errors.push(err.message));
+  // Hold only the second tab's HTTP bootstrap until a shot exists.
+  let resume!: () => void;
+  const gate = new Promise<void>((resolve) => (resume = resolve));
+  await b.route("**/api/realtime-config", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await b.goto(url(8125));
+  await b.waitForFunction(() => window.probe);
+  const watch = async (page: Page) =>
+    page.evaluate(() => {
+      const log = {
+        shots: [] as number[],
+        removed: [] as number[],
+        moved: [] as number[],
+        hp: [] as number[],
+        damage: [] as number[],
+      };
+      const m = window.probe.client.entities;
+      window.probe.client.events.onImpact((e) => {
+        if (e.amount === -25) log.damage.push(e.victim);
+      });
+      m.onSpawn((e) => {
+        if ("source" in e) log.shots.push(e.entityId);
+      });
+      m.onUpdate((e) => {
+        if ("source" in e) log.moved.push(e.entityId);
+        else if (e.hp < 100 && e.kind === 2) log.hp.push(e.entityId);
+      });
+      m.onRemove((id) => log.removed.push(id));
+      Object.assign(window, { log });
+    });
+  await watch(b);
+  const me = await join(a, 8125);
+  await watch(a);
+  await a.keyboard.down("f");
+  await a.waitForFunction(() => (window as any).log.shots.length > 0);
+  resume();
+  await b.waitForFunction(() => window.probe.local());
+  const shot = await a.evaluate(() => (window as any).log.shots[0] as number);
+  for (const page of [a, b]) {
+    await expect
+      .poll(() => page.evaluate(() => (window as any).log.shots))
+      .toContain(shot);
+    await expect
+      .poll(() => page.evaluate(() => (window as any).log.moved))
+      .toContain(shot);
+    await expect
+      .poll(() => page.evaluate(() => (window as any).log.removed))
+      .toContain(shot);
+    await expect
+      .poll(() => page.evaluate(() => (window as any).log.hp.length))
+      .toBeGreaterThan(0);
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const log = (window as any).log;
+          return log.damage.some((id: number) => log.hp.includes(id));
+        }),
+      )
+      .toBe(true);
+    expect(await members(page)).not.toContain(shot);
+    expect(
+      await page.evaluate(
+        (id) => !!window.probe.scene.children.getByName("shot-" + id),
+        shot,
+      ),
+    ).toBe(false);
+  }
+  await a.keyboard.up("f");
+  const start = await x(a);
+  await a.keyboard.down("d");
+  await expect
+    .poll(() =>
+      b.evaluate((n) => window.probe.client.entities.getCharacter(n)?.posX, me),
+    )
+    .toBeGreaterThan((start + 1) * 16);
+  await a.keyboard.up("d");
+  expect(errors).toEqual([]);
+  await a.close();
+  await b.close();
+});

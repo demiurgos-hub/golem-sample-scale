@@ -1,0 +1,9 @@
+node_modules/
+web/dist/
+bin/
+runs/
+*.exe
+*.log
+*.prof
+test-results/
+playwright-report/

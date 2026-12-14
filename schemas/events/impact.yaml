@@ -1,0 +1,5 @@
+event: Impact
+target: session
+fields:
+  victim: int64
+  amount: int32
