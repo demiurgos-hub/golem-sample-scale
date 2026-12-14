@@ -216,7 +216,8 @@ func main() {
 	final := sample("end", slots)
 	cancel()
 	wg.Wait()
-	if final.Active != int64(*count) {
+	// On interrupt, clients may already have disconnected before the final sample.
+	if *duration > 0 && final.Active != int64(*count) {
 		os.Exit(1)
 	}
 }
