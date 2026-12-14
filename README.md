@@ -1,41 +1,101 @@
-![A live frontier patrol at the post office](docs/showcase.png)
-
 # Golem Dispatch / 05 — The Wild Frontier
 
-One authoritative Go server runs 3,000 outlaws and 200 deputies across a continuous 1,024 × 1,024 desert, even when nobody is watching. Add 500 independent Go clients and join them in Phaser. Each connection sees a local field of interest with a 24-tile radius and a 4-tile exit margin.
+**The Wild Frontier** is a multiplayer sample game for [Golem Engine](https://github.com/demiurgos-hub/golem-engine). Explore eight desert towns in your browser, team up with other players, and help the deputies fend off outlaws.
 
-## Play
+One Go server simulates **3,000 outlaws and 200 deputies** across a 1,024 × 1,024 tile map. They patrol, chase, fight, and respawn even when nobody is connected. The sample shows how Golem keeps each Phaser client up to date with the part of that world around its player.
 
-Use Go 1.26+, Node 24 and npm. Set `GOWORK=off` if you have a parent Go workspace. From this directory run
+![A player in a turquoise scarf joins deputies and outlaws outside the riverside post office](docs/showcase.png)
+
+[Run locally](#run-locally) · [Watch replication](#watch-replication-in-two-windows) · [Add players](#add-bot-players) · [Explore the code](#follow-one-press-of-f) · [Benchmark guide](docs/benchmark.md)
+
+## Run locally
+
+You'll need **Go 1.26+**, **Node.js 24** with npm, and a desktop browser. The repository includes the generated Golem bindings. If you're inside a parent Go workspace, set `GOWORK=off` first with `export GOWORK=off` in Bash or `$env:GOWORK = 'off'` in PowerShell.
 
 ```sh
+git clone https://github.com/demiurgos-hub/golem-sample-scale.git
+cd golem-sample-scale
 npm ci
 npm run demo
 ```
 
-Open [127.0.0.1:8115](http://127.0.0.1:8115). WebTransport is preferred, with WebSocket fallback. Add the players separately in another terminal.
+The demo builds the TypeScript client and starts the Go server. Open [http://127.0.0.1:8115](http://127.0.0.1:8115/) to join. The connection indicator shows whether you're using WebTransport or the WebSocket fallback. Stop the server with Ctrl+C.
+
+Find the **turquoise scarf and white ring**. Deputies wear gold stars, and outlaws wear dark bandanas. Follow a patrol along the road and hold **F** when an outlaw comes into view. If you're defeated, you'll return to town after two seconds.
+
+| Key | Action |
+| --- | --- |
+| WASD or arrow keys | Walk |
+| Space | Strike an outlaw within 1.5 tiles for 50 damage. Hold to repeat. |
+| F | Fire at an outlaw within 10 tiles for 25 damage. Hold to repeat. |
+| E | Restore 25 HP to a wounded player within 3 tiles. |
+| I | Toggle the **Inside Golem** panel. |
+| H | Hide or restore the HUD. |
+
+## Watch replication in two windows
+
+Open the game in two browser windows and press **I** in each. Each window has its own avatar ID. The player, outlaw, deputy, and projectile counts come from that client's entity manager. The tick rate and 99th-percentile tick time come from the shared [server metrics](internal/game/metrics.go).
+
+1. Start with both players together. Leave one by the post office and walk the other east along the road.
+2. Watch **Players** in the first window. The other player can walk off screen and still count as nearby. Once the players are more than **28 tiles** apart, Golem removes the distant avatar from the first client.
+3. Walk back. Within **24 tiles**, the avatar returns with its current position and health. The four-tile gap keeps entities from repeatedly appearing and disappearing when players move along the boundary.
+
+To try this without NPCs, stop the demo and run `go run ./cmd/server -profile empty` after the client has been built. Reload both windows. The [browser tests](tests/frontier.spec.ts) repeat the same experiment and check what a new player sees when joining while a projectile is in flight.
+
+## Add bot players
+
+With the default demo running, open a second terminal in the project directory. Start with ten players on your local server.
+
+```sh
+go run ./cmd/bots -count 10 -ramp 2s -warmup 2s -duration 15s
+```
+
+Each [bot](cmd/bots/) connects as a separate Go client, receives its own nearby entities, and sends the same input commands as a browser player. Compare the local counts in **Inside Golem** with the server-wide counts at [/api/pulse](http://127.0.0.1:8115/api/pulse).
+
+For a larger run, the following command connects 500 clients over 30 seconds, allows 30 seconds for warm-up, then measures for three minutes.
 
 ```sh
 go run ./cmd/bots -server http://127.0.0.1:8115 -count 500 -ramp 30s -warmup 30s -duration 3m -seed 42 -transport auto
 ```
 
-| Key | Action |
-| --- | --- |
-| WASD or arrows | Walk |
-| Space | Melee within 1.5 tiles · 50 HP · hold to repeat |
-| F | Fire up to 10 tiles · 25 HP · hold to repeat |
-| E | Restore up to 25 HP to another player within 3 tiles |
-| I / H | Toggle Inside Golem / hide or restore the HUD |
+The server targets **60 ticks per second**. Use the [native Linux benchmark guide](docs/benchmark.md) to measure tick times, active connections, disconnects, and resource use on your hardware. The guide includes a browser alongside the bots and saves results under the ignored `runs/` directory.
 
-**First 30 seconds.** Find your turquoise scarf and white ring. Watch a star-wearing deputy patrol, then follow the road toward an outlaw in a dark bandana. Hold F, close the gap and try Space. Press I to watch local membership change as you walk. At the riverside post office, walk east to the crossing, then south along the bank. Watch pursuers turn back toward the bridge. A defeat returns you to town automatically.
+<details>
+<summary>Connecting bots from another machine</summary>
 
-## Follow one shot
+Use a server you control and the same map version on both machines. Set `GOLEM_ADDR` for UDP and `GOLEM_HTTP_ADDR` for TCP. Configure a trusted certificate with `GOLEM_TLS_CERT_FILE` and `GOLEM_TLS_KEY_FILE`. Set `GOLEM_PUBLIC_URL` to the HTTPS endpoint ending in `/wt` and `GOLEM_WS_FALLBACK_URL` to the WSS endpoint ending in `/api/ws`.
 
-The browser sends [Input](schemas/commands/input.yaml) to its own avatar. The [Go handler](internal/game/game.go) validates ownership, life and sequence. [Combat](internal/game/combat.go) chooses the target, creates a [Projectile](schemas/entities/projectile.yaml), sweeps each segment and deletes the entity. The [Phaser view](web/src/views.ts) draws the replicated position. A late join needs no event history. Only impact numbers and feedback use events.
+Pass the server's HTTP(S) origin to `-server`. Use `-transport websocket` or `-transport webtransport` to require one transport. Set `-timeout` and `-retries` to bound connection attempts. The Inspector integration accepts `GOLEM_INSPECTOR_HUB_URL`, `GOLEM_INSPECTOR_TOKEN`, and `GOLEM_INSPECTOR_TARGET_ID`.
 
-## Reproduce
+</details>
 
-- Follow the [native Linux benchmark procedure](docs/benchmark.md). Results default to `runs/`, which Git ignores. Use `-transport websocket` or `-transport webtransport` to require one transport. Set `-timeout` and `-retries` to bound connection attempts. The measured interval starts after ramp and warm-up.
-- For another machine, use a server you control. Set `GOLEM_ADDR` (UDP) and `GOLEM_HTTP_ADDR` (TCP), `GOLEM_TLS_CERT_FILE`, `GOLEM_TLS_KEY_FILE`, `GOLEM_PUBLIC_URL` (HTTPS endpoint ending in `/wt`) and `GOLEM_WS_FALLBACK_URL` (WSS endpoint ending in `/api/ws`). Use a trusted certificate. Pass its HTTP(S) origin to `-server` on the bot host. Keep both checkouts on the same map version. The built-in Inspector accepts `GOLEM_INSPECTOR_HUB_URL`, `GOLEM_INSPECTOR_TOKEN` and `GOLEM_INSPECTOR_TARGET_ID`.
-- Regenerate all bindings with `go tool golem-bake`. Run `npm run check`, `go test ./...`, `npm test` and `npm run build`. For the reduced network test, run `go build -o bin/ ./cmd/...` then `node tests/smoke.mjs`. For browser tests run `npx playwright install chromium` then `npm run test:browser`. Browser tests start separate smoke and empty fixtures on 8125 and 8126.
-- [Art, fonts and software credits](docs/credits.md).
+## Follow one press of F
+
+1. **Input.** The [Phaser client](web/src/main.ts) sends an [Input command](schemas/commands/input.yaml) for its own character. It includes the action, movement direction, life number, and sequence number.
+2. **Authority.** The [Go simulation](internal/game/game.go) checks the sender, life, and sequence. [Combat](internal/game/combat.go) checks the cooldown and selects the nearest outlaw in range with a clear line of sight.
+3. **Replication.** The server creates a [Projectile](schemas/entities/projectile.yaml) and checks each step of its flight for a collision. A nearby player who connects during the flight receives its current position. The [Phaser views](web/src/views.ts) draw it until the server removes it.
+4. **Impact.** The server updates the [character's health](schemas/entities/character.yaml) and sends an [Impact event](schemas/events/impact.yaml) to clients that know the victim. Someone arriving later sees the remaining health without replaying the damage number.
+
+The [map generator](internal/world/map.go) uses seed 42. The [NPC simulation](internal/game/npc.go) assigns deputies to town roads and distributes outlaws around towns, near roads, and across open terrain. Each NPC keeps a home tile. Deputies respawn there after five seconds and outlaws after ten, each with a fresh entity ID.
+
+## Develop and test
+
+[Golem's configuration](golem.yaml) and the [schemas](schemas/) define the Go server, Go client, JavaScript protocol, and Phaser bindings. After editing a schema, run `go tool golem-bake` to regenerate them. Run these checks from the repository root.
+
+```sh
+npm run check
+go test ./...
+npm test
+npm run build
+go build -o bin/ ./cmd/...
+node tests/smoke.mjs
+```
+
+`npm run check` checks TypeScript and generated code. The network smoke test starts a smaller world with 64 outlaws and eight deputies on port 8127. The browser suite uses ports 8125 and 8126. Install Chromium once for your Playwright version.
+
+```sh
+npx playwright install chromium
+npm run test:browser
+```
+
+[Art, fonts, and software credits](docs/credits.md) · [Golem documentation](https://golemengine.dev/docs/)
