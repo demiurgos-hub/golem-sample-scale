@@ -385,11 +385,27 @@ func (_b *EventBroadcaster) SendImpact(sessionID int64, amount int32, victim int
 	return _b.srv.SendServerEvent(sessionID, golem.EventStream, _se.Marshal())
 }
 
+// MulticastImpact sends the same Impact event to each listed session.
+// It skips disconnected sessions and encodes the event only once.
+func (_b *EventBroadcaster) MulticastImpact(_sessionIDs []int64, amount int32, victim int64) error {
+	_evt := &ImpactEvent{Amount: amount, Victim: victim}
+	_se := &ServerEvent{Payload: &ServerEvent_ImpactEvent{ImpactEvent: _evt}}
+	return _b.srv.SendServerEventTo(_sessionIDs, golem.EventStream, _se.Marshal())
+}
+
 // SendNotice sends a Notice event to a single session.
 func (_b *EventBroadcaster) SendNotice(sessionID int64, message string) error {
 	_evt := &NoticeEvent{Message: message}
 	_se := &ServerEvent{Payload: &ServerEvent_NoticeEvent{NoticeEvent: _evt}}
 	return _b.srv.SendServerEvent(sessionID, golem.EventStream, _se.Marshal())
+}
+
+// MulticastNotice sends the same Notice event to each listed session.
+// It skips disconnected sessions and encodes the event only once.
+func (_b *EventBroadcaster) MulticastNotice(_sessionIDs []int64, message string) error {
+	_evt := &NoticeEvent{Message: message}
+	_se := &ServerEvent{Payload: &ServerEvent_NoticeEvent{NoticeEvent: _evt}}
+	return _b.srv.SendServerEventTo(_sessionIDs, golem.EventStream, _se.Marshal())
 }
 
 // SendShotLaunched sends a ShotLaunched event to a single session.
@@ -399,9 +415,25 @@ func (_b *EventBroadcaster) SendShotLaunched(sessionID int64, shotId int64, x fl
 	return _b.srv.SendServerEvent(sessionID, golem.EventStream, _se.Marshal())
 }
 
+// MulticastShotLaunched sends the same ShotLaunched event to each listed session.
+// It skips disconnected sessions and encodes the event only once.
+func (_b *EventBroadcaster) MulticastShotLaunched(_sessionIDs []int64, shotId int64, x float32, y float32, vx float32, vy float32, maxDuration float32) error {
+	_evt := &ShotLaunchedEvent{ShotId: shotId, X: x, Y: y, Vx: vx, Vy: vy, MaxDuration: maxDuration}
+	_se := &ServerEvent{Payload: &ServerEvent_ShotLaunchedEvent{ShotLaunchedEvent: _evt}}
+	return _b.srv.SendServerEventTo(_sessionIDs, golem.EventStream, _se.Marshal())
+}
+
 // SendShotStopped sends a ShotStopped event to a single session.
 func (_b *EventBroadcaster) SendShotStopped(sessionID int64, shotId int64, x float32, y float32) error {
 	_evt := &ShotStoppedEvent{ShotId: shotId, X: x, Y: y}
 	_se := &ServerEvent{Payload: &ServerEvent_ShotStoppedEvent{ShotStoppedEvent: _evt}}
 	return _b.srv.SendServerEvent(sessionID, golem.EventStream, _se.Marshal())
+}
+
+// MulticastShotStopped sends the same ShotStopped event to each listed session.
+// It skips disconnected sessions and encodes the event only once.
+func (_b *EventBroadcaster) MulticastShotStopped(_sessionIDs []int64, shotId int64, x float32, y float32) error {
+	_evt := &ShotStoppedEvent{ShotId: shotId, X: x, Y: y}
+	_se := &ServerEvent{Payload: &ServerEvent_ShotStoppedEvent{ShotStoppedEvent: _evt}}
+	return _b.srv.SendServerEventTo(_sessionIDs, golem.EventStream, _se.Marshal())
 }

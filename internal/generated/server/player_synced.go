@@ -96,6 +96,9 @@ func (s *SyncedPlayer) BindDirtyHandle(h *golem.DirtyHandle) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.golem_dirtyHandle = h
+	if h != nil && h.Entity() == s {
+		h.BindInterestPosition(s.posX, s.posY)
+	}
 	s.golem_repoll = false
 	if h != nil && h.Entity() == s {
 		h.SetDeltaAppender(s.golem_appendDelta)
@@ -198,6 +201,7 @@ func (s *SyncedPlayer) SetPosition(x, y float32) {
 		changed = true
 	}
 	if changed {
+		s.golem_dirtyHandle.UpdateInterestPosition(s.posX, s.posY)
 		s.revision++
 	}
 }
@@ -400,6 +404,7 @@ func (s *SyncedPlayer) ApplyState(st *PlayerState) {
 	s.entityID = st.EntityId
 	s.posX = st.PosX
 	s.posY = st.PosY
+	s.golem_dirtyHandle.UpdateInterestPosition(s.posX, s.posY)
 	s.revision = st.Revision
 	s.hp = st.Hp
 	s.self = st.Self
