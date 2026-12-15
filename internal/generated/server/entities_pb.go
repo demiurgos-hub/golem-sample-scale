@@ -18,7 +18,16 @@ type DeputyState struct {
 
 // Marshal encodes the message to protobuf wire format.
 func (m *DeputyState) Marshal() []byte {
-	w := &pb.Writer{}
+	var _buf [64]byte
+	_out := m.golemAppendMarshal(_buf[:0])
+	if len(_out) == 0 {
+		return nil
+	}
+	return append([]byte(nil), _out...)
+}
+
+func (m *DeputyState) golemAppendMarshal(dst []byte) []byte {
+	w := pb.NewWriter(dst)
 	if m.EntityId != 0 {
 		w.Tag(1, 0).Int64(m.EntityId)
 	}
@@ -81,7 +90,16 @@ type DeputyDelta struct {
 
 // Marshal encodes the message to protobuf wire format.
 func (m *DeputyDelta) Marshal() []byte {
-	w := &pb.Writer{}
+	var _buf [64]byte
+	_out := m.golemAppendMarshal(_buf[:0])
+	if len(_out) == 0 {
+		return nil
+	}
+	return append([]byte(nil), _out...)
+}
+
+func (m *DeputyDelta) golemAppendMarshal(dst []byte) []byte {
+	w := pb.NewWriter(dst)
 	if m.EntityId != 0 {
 		w.Tag(1, 0).Int64(m.EntityId)
 	}
@@ -148,7 +166,16 @@ type OutlawState struct {
 
 // Marshal encodes the message to protobuf wire format.
 func (m *OutlawState) Marshal() []byte {
-	w := &pb.Writer{}
+	var _buf [64]byte
+	_out := m.golemAppendMarshal(_buf[:0])
+	if len(_out) == 0 {
+		return nil
+	}
+	return append([]byte(nil), _out...)
+}
+
+func (m *OutlawState) golemAppendMarshal(dst []byte) []byte {
+	w := pb.NewWriter(dst)
 	if m.EntityId != 0 {
 		w.Tag(1, 0).Int64(m.EntityId)
 	}
@@ -211,7 +238,16 @@ type OutlawDelta struct {
 
 // Marshal encodes the message to protobuf wire format.
 func (m *OutlawDelta) Marshal() []byte {
-	w := &pb.Writer{}
+	var _buf [64]byte
+	_out := m.golemAppendMarshal(_buf[:0])
+	if len(_out) == 0 {
+		return nil
+	}
+	return append([]byte(nil), _out...)
+}
+
+func (m *OutlawDelta) golemAppendMarshal(dst []byte) []byte {
+	w := pb.NewWriter(dst)
 	if m.EntityId != 0 {
 		w.Tag(1, 0).Int64(m.EntityId)
 	}
@@ -279,7 +315,16 @@ type PlayerState struct {
 
 // Marshal encodes the message to protobuf wire format.
 func (m *PlayerState) Marshal() []byte {
-	w := &pb.Writer{}
+	var _buf [64]byte
+	_out := m.golemAppendMarshal(_buf[:0])
+	if len(_out) == 0 {
+		return nil
+	}
+	return append([]byte(nil), _out...)
+}
+
+func (m *PlayerState) golemAppendMarshal(dst []byte) []byte {
+	w := pb.NewWriter(dst)
 	if m.EntityId != 0 {
 		w.Tag(1, 0).Int64(m.EntityId)
 	}
@@ -348,7 +393,16 @@ type PlayerDelta struct {
 
 // Marshal encodes the message to protobuf wire format.
 func (m *PlayerDelta) Marshal() []byte {
-	w := &pb.Writer{}
+	var _buf [64]byte
+	_out := m.golemAppendMarshal(_buf[:0])
+	if len(_out) == 0 {
+		return nil
+	}
+	return append([]byte(nil), _out...)
+}
+
+func (m *PlayerDelta) golemAppendMarshal(dst []byte) []byte {
+	w := pb.NewWriter(dst)
 	if m.EntityId != 0 {
 		w.Tag(1, 0).Int64(m.EntityId)
 	}
@@ -417,7 +471,16 @@ type EntityRemoved struct {
 
 // Marshal encodes the removal marker to protobuf wire format.
 func (m *EntityRemoved) Marshal() []byte {
-	w := &pb.Writer{}
+	var _buf [32]byte
+	_out := m.golemAppendMarshal(_buf[:0])
+	if len(_out) == 0 {
+		return nil
+	}
+	return append([]byte(nil), _out...)
+}
+
+func (m *EntityRemoved) golemAppendMarshal(dst []byte) []byte {
+	w := pb.NewWriter(dst)
 	if m.EntityId != 0 {
 		w.Tag(1, 0).Int64(m.EntityId)
 	}
@@ -482,26 +545,48 @@ type EntityUpdate_EntityRemoved struct{ EntityRemoved *EntityRemoved }
 
 func (*EntityUpdate_EntityRemoved) isEntityUpdatePayload() {}
 
+const (
+	_golemEntityTagDeputyState   = 1
+	_golemEntityTagDeputyDelta   = 2
+	_golemEntityTagOutlawState   = 3
+	_golemEntityTagOutlawDelta   = 4
+	_golemEntityTagPlayerState   = 5
+	_golemEntityTagPlayerDelta   = 6
+	_golemEntityTagEntityRemoved = 7
+)
+
 // Marshal encodes the envelope to protobuf wire format.
 func (m *EntityUpdate) Marshal() []byte {
-	w := &pb.Writer{}
+	var _buf [128]byte
+	var _inner []byte
+	var _tag int
 	switch p := m.Payload.(type) {
 	case *EntityUpdate_DeputyState:
-		w.Tag(1, 2).Bytes(p.DeputyState.Marshal())
+		_tag = 1
+		_inner = p.DeputyState.golemAppendMarshal(_buf[:0])
 	case *EntityUpdate_DeputyDelta:
-		w.Tag(2, 2).Bytes(p.DeputyDelta.Marshal())
+		_tag = 2
+		_inner = p.DeputyDelta.golemAppendMarshal(_buf[:0])
 	case *EntityUpdate_OutlawState:
-		w.Tag(3, 2).Bytes(p.OutlawState.Marshal())
+		_tag = 3
+		_inner = p.OutlawState.golemAppendMarshal(_buf[:0])
 	case *EntityUpdate_OutlawDelta:
-		w.Tag(4, 2).Bytes(p.OutlawDelta.Marshal())
+		_tag = 4
+		_inner = p.OutlawDelta.golemAppendMarshal(_buf[:0])
 	case *EntityUpdate_PlayerState:
-		w.Tag(5, 2).Bytes(p.PlayerState.Marshal())
+		_tag = 5
+		_inner = p.PlayerState.golemAppendMarshal(_buf[:0])
 	case *EntityUpdate_PlayerDelta:
-		w.Tag(6, 2).Bytes(p.PlayerDelta.Marshal())
+		_tag = 6
+		_inner = p.PlayerDelta.golemAppendMarshal(_buf[:0])
 	case *EntityUpdate_EntityRemoved:
-		w.Tag(7, 2).Bytes(p.EntityRemoved.Marshal())
+		_tag = 7
+		_inner = p.EntityRemoved.golemAppendMarshal(_buf[:0])
+	default:
+		return nil
 	}
-	return w.Finish()
+	_out := make([]byte, 0, pb.SizeUvarint(uint64(_tag<<3|2))+pb.SizeUvarint(uint64(len(_inner)))+len(_inner))
+	return pb.AppendFramedMessage(_out, _tag, _inner)
 }
 
 // Unmarshal decodes the envelope from protobuf wire format.
@@ -575,7 +660,16 @@ type InputCommand struct {
 
 // Marshal encodes the payload to protobuf wire format.
 func (m *InputCommand) Marshal() []byte {
-	w := &pb.Writer{}
+	var _buf [64]byte
+	_out := m.golemAppendMarshal(_buf[:0])
+	if len(_out) == 0 {
+		return nil
+	}
+	return append([]byte(nil), _out...)
+}
+
+func (m *InputCommand) golemAppendMarshal(dst []byte) []byte {
+	w := pb.NewWriter(dst)
 	if m.EntityId != 0 {
 		w.Tag(1, 0).Int64(m.EntityId)
 	}
@@ -638,12 +732,18 @@ func (*ClientMessage_InputCommand) isClientMessagePayload() {}
 
 // Marshal encodes the envelope to protobuf wire format.
 func (m *ClientMessage) Marshal() []byte {
-	w := &pb.Writer{}
+	var _buf [128]byte
+	var _inner []byte
+	var _tag int
 	switch p := m.Payload.(type) {
 	case *ClientMessage_InputCommand:
-		w.Tag(1, 2).Bytes(p.InputCommand.Marshal())
+		_tag = 1
+		_inner = p.InputCommand.golemAppendMarshal(_buf[:0])
+	default:
+		return nil
 	}
-	return w.Finish()
+	_out := make([]byte, 0, pb.SizeUvarint(uint64(_tag<<3|2))+pb.SizeUvarint(uint64(len(_inner)))+len(_inner))
+	return pb.AppendFramedMessage(_out, _tag, _inner)
 }
 
 // Unmarshal decodes the envelope from protobuf wire format.

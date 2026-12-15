@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	_sync "sync"
 	"time"
 
 	"github.com/demiurgos-hub/golem-engine/golem"
+	_pb "github.com/demiurgos-hub/golem-engine/golem/pb"
 	"github.com/demiurgos-hub/golem-engine/golem/snapshot"
 )
 
@@ -267,11 +269,7 @@ func (r *CommandRouter) Dispatch(senderID int64, data []byte) error {
 	}
 	switch p := msg.Payload.(type) {
 	case *ClientMessage_InputCommand:
-		owner, ok := r.srv.Owner(p.InputCommand.EntityId)
-		if !ok || owner != senderID {
-			return nil
-		}
-		raw, ok := r.srv.Get(p.InputCommand.EntityId)
+		raw, ok := r.srv.OwnedEntity(p.InputCommand.EntityId, senderID)
 		if !ok {
 			return nil
 		}
@@ -364,6 +362,13 @@ func (r *CommandRouter) BindAllHandlers(onError CommandErrorHandler) {
 	r.BindReliableOrderedHandler(onError)
 }
 
+var _golemEventBufPool = _sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, 256)
+		return &b
+	},
+}
+
 // EventBroadcaster sends typed server events to connected clients on each
 // event's schema delivery lane, through the server event APIs so space
 // switches keep the events ordered behind their transitions.
@@ -380,28 +385,56 @@ func NewEventBroadcaster(srv *golem.Server) *EventBroadcaster {
 
 // SendImpact sends a Impact event to a single session.
 func (_b *EventBroadcaster) SendImpact(sessionID int64, amount int32, victim int64) error {
-	_evt := &ImpactEvent{Amount: amount, Victim: victim}
-	_se := &ServerEvent{Payload: &ServerEvent_ImpactEvent{ImpactEvent: _evt}}
-	return _b.srv.SendServerEvent(sessionID, golem.EventStream, _se.Marshal())
+	_evt := ImpactEvent{Amount: amount, Victim: victim}
+	_bp := _golemEventBufPool.Get().(*[]byte)
+	_inner := _evt.golemAppendMarshal((*_bp)[:0])
+	_n := len(_inner)
+	_env := _pb.AppendFramedMessage(_inner, _golemEventTagImpactEvent, _inner)
+	_data := _env[_n:]
+	_err := _b.srv.SendServerEvent(sessionID, golem.EventStream, _data)
+	*_bp = _env[:0]
+	_golemEventBufPool.Put(_bp)
+	return _err
 }
 
 // SendNotice sends a Notice event to a single session.
 func (_b *EventBroadcaster) SendNotice(sessionID int64, message string) error {
-	_evt := &NoticeEvent{Message: message}
-	_se := &ServerEvent{Payload: &ServerEvent_NoticeEvent{NoticeEvent: _evt}}
-	return _b.srv.SendServerEvent(sessionID, golem.EventStream, _se.Marshal())
+	_evt := NoticeEvent{Message: message}
+	_bp := _golemEventBufPool.Get().(*[]byte)
+	_inner := _evt.golemAppendMarshal((*_bp)[:0])
+	_n := len(_inner)
+	_env := _pb.AppendFramedMessage(_inner, _golemEventTagNoticeEvent, _inner)
+	_data := _env[_n:]
+	_err := _b.srv.SendServerEvent(sessionID, golem.EventStream, _data)
+	*_bp = _env[:0]
+	_golemEventBufPool.Put(_bp)
+	return _err
 }
 
 // SendShotLaunched sends a ShotLaunched event to a single session.
 func (_b *EventBroadcaster) SendShotLaunched(sessionID int64, shotId int64, x float32, y float32, vx float32, vy float32, maxDuration float32) error {
-	_evt := &ShotLaunchedEvent{ShotId: shotId, X: x, Y: y, Vx: vx, Vy: vy, MaxDuration: maxDuration}
-	_se := &ServerEvent{Payload: &ServerEvent_ShotLaunchedEvent{ShotLaunchedEvent: _evt}}
-	return _b.srv.SendServerEvent(sessionID, golem.EventStream, _se.Marshal())
+	_evt := ShotLaunchedEvent{ShotId: shotId, X: x, Y: y, Vx: vx, Vy: vy, MaxDuration: maxDuration}
+	_bp := _golemEventBufPool.Get().(*[]byte)
+	_inner := _evt.golemAppendMarshal((*_bp)[:0])
+	_n := len(_inner)
+	_env := _pb.AppendFramedMessage(_inner, _golemEventTagShotLaunchedEvent, _inner)
+	_data := _env[_n:]
+	_err := _b.srv.SendServerEvent(sessionID, golem.EventStream, _data)
+	*_bp = _env[:0]
+	_golemEventBufPool.Put(_bp)
+	return _err
 }
 
 // SendShotStopped sends a ShotStopped event to a single session.
 func (_b *EventBroadcaster) SendShotStopped(sessionID int64, shotId int64, x float32, y float32) error {
-	_evt := &ShotStoppedEvent{ShotId: shotId, X: x, Y: y}
-	_se := &ServerEvent{Payload: &ServerEvent_ShotStoppedEvent{ShotStoppedEvent: _evt}}
-	return _b.srv.SendServerEvent(sessionID, golem.EventStream, _se.Marshal())
+	_evt := ShotStoppedEvent{ShotId: shotId, X: x, Y: y}
+	_bp := _golemEventBufPool.Get().(*[]byte)
+	_inner := _evt.golemAppendMarshal((*_bp)[:0])
+	_n := len(_inner)
+	_env := _pb.AppendFramedMessage(_inner, _golemEventTagShotStoppedEvent, _inner)
+	_data := _env[_n:]
+	_err := _b.srv.SendServerEvent(sessionID, golem.EventStream, _data)
+	*_bp = _env[:0]
+	_golemEventBufPool.Put(_bp)
+	return _err
 }
