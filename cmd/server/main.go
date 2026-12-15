@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"runtime/metrics"
 	"runtime/pprof"
 	"time"
 
@@ -91,8 +92,20 @@ func main() {
 	}
 	log.Printf("The Wild Frontier | %s | %d outlaws, %d deputies | %d Hz | %d CPUs | map %s", *profile, outlaws, deputies, cfg.TickRate, runtime.GOMAXPROCS(0), m.Hash)
 	log.Printf("Play %s://%s", scheme, addr)
+	go logBenchmarkAllocations()
 	log.Printf("Add clients separately: go run ./cmd/bots -server %s://%s -count 500 -ramp 30s -warmup 30s -duration 3m -seed 42 -transport auto", scheme, addr)
 	if err := rt.Host(context.Background(), opts); err != nil {
 		log.Fatal(err)
+	}
+}
+
+// Keep test-only process counters in the server log, outside the tick and API.
+func logBenchmarkAllocations() {
+	samples := []metrics.Sample{{Name: "/gc/heap/allocs:bytes"}, {Name: "/gc/heap/allocs:objects"}}
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for now := range ticker.C {
+		metrics.Read(samples)
+		log.Printf("frontier-alloc %d %d %d", now.UnixMilli(), samples[0].Value.Uint64(), samples[1].Value.Uint64())
 	}
 }
