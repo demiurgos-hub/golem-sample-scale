@@ -1,5 +1,5 @@
-// Package game runs on Golem's tick thread. Independent NPC movement
-// joins before applying spatial index updates and simulating projectiles.
+// Package game runs exclusively on Golem's tick thread, including all
+// lifecycle callbacks and generated command handlers.
 package game
 
 import (
@@ -85,7 +85,6 @@ type Game struct {
 	tick, hz        int
 	actors, players map[int64]*actor
 	npcs, queue     []*actor
-	movement        [4]movementBatch
 	shots           []shot
 	nextShotID      int64
 	stats           Counters
@@ -250,31 +249,21 @@ func (a *actor) place(p V) {
 	a.SetPosition(p.Wire())
 }
 func (g *Game) move(a *actor, d V) {
-	if g.advance(a, d) {
-		g.reindex(a)
-	}
-}
-func (g *Game) reindex(a *actor) {
-	g.index.Update(a.EntityID(), a.pos.X*U, a.pos.Y*U)
-	a.indexed = a.pos
-}
-
-// advance mutates one actor only. Return whether the broadphase needs an update.
-func (g *Game) advance(a *actor, d V) bool {
 	p := a.pos
-	if q := p.Add(V{X: d.X}); d.X != 0 && g.Fits(q, Radius) {
+	if q := p.Add(V{X: d.X}); g.Fits(q, Radius) {
 		p = q
 	}
-	if q := p.Add(V{Y: d.Y}); d.Y != 0 && g.Fits(q, Radius) {
+	if q := p.Add(V{Y: d.Y}); g.Fits(q, Radius) {
 		p = q
 	}
 	if p != a.pos {
 		a.place(p)
+		if diff := p.Sub(a.indexed); diff.Dot(diff) >= slack*slack {
+			g.index.Update(a.EntityID(), p.X*U, p.Y*U)
+			a.indexed = p
+		}
 		a.lastMove = g.tick
-		diff := p.Sub(a.indexed)
-		return diff.Dot(diff) >= slack*slack
 	}
-	return false
 }
 func (g *Game) revive(a *actor) {
 	p := a.home
@@ -304,13 +293,11 @@ func (g *Game) revive(a *actor) {
 	a.next = g.tick
 }
 func (g *Game) step() {
-	// A fatal hit sets respawn on this thread, and revive clears it after
-	// restoring HP. Avoid locking every live entity to read the same state.
 	g.tick++
 	for _, a := range g.players {
 		a.received = 0
 		a.prev = a.pos
-		if a.respawn != 0 {
+		if a.Hp() == 0 {
 			if g.tick >= a.respawn {
 				g.revive(a)
 			}
@@ -320,7 +307,7 @@ func (g *Game) step() {
 	}
 	for _, a := range g.npcs {
 		a.prev = a.pos
-		if a.respawn != 0 {
+		if a.Hp() == 0 {
 			if g.tick >= a.respawn {
 				g.revive(a)
 			}
@@ -329,6 +316,10 @@ func (g *Game) step() {
 		}
 	}
 	g.routes()
-	g.advanceNPCs()
+	for _, a := range g.npcs {
+		if a.Hp() > 0 {
+			g.follow(a)
+		}
+	}
 	g.fly()
 }

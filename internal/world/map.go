@@ -64,17 +64,14 @@ func (m *Map) Open(p V) bool {
 	return p.X >= 0 && p.Y >= 0 && p.X < Size && p.Y < Size && m.At(int(p.X), int(p.Y)) < Water
 }
 func (m *Map) Fits(p V, r float64) bool {
-	// The same four corners as Open(p ± r), with one shared bounds check.
-	if r < 0 {
-		r = -r
+	for _, dx := range [2]float64{-r, r} {
+		for _, dy := range [2]float64{-r, r} {
+			if !m.Open(p.Add(V{dx, dy})) {
+				return false
+			}
+		}
 	}
-	x0, x1, y0, y1 := p.X-r, p.X+r, p.Y-r, p.Y+r
-	if !(x0 >= 0 && y0 >= 0 && x1 < Size && y1 < Size) {
-		return false
-	}
-	a, b := int(y0)*Size, int(y1)*Size
-	l, h := int(x0), int(x1)
-	return m.Tiles[a+l] < Water && m.Tiles[b+l] < Water && m.Tiles[a+h] < Water && m.Tiles[b+h] < Water
+	return true
 }
 func (m *Map) Near(r *rand.Rand, p V, d int) V {
 	for range 24 {

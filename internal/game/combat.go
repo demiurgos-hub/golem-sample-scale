@@ -65,7 +65,9 @@ func (g *Game) hit(src, b *actor, amount int32) {
 	}
 	old := b.Hp()
 	b.SetHp(min(MaxHP, max(0, old+amount)))
-	_ = g.rt.Events.MulticastImpact(g.rt.Server.SessionsKnowing(b.EntityID()), b.Hp()-old, b.EntityID())
+	for _, id := range g.rt.Server.SessionsKnowing(b.EntityID()) {
+		_ = g.rt.Events.SendImpact(id, b.Hp()-old, b.EntityID())
+	}
 	if b.Hp() == 0 {
 		b.respawn = g.after(delay[b.Kind()])
 		if b.Kind() != Player {
@@ -111,7 +113,9 @@ func (g *Game) launch(a *actor, target V) {
 	// Positions and velocities are in Golem world units, duration in seconds.
 	x, y := a.pos.Wire()
 	vx, vy := dir.Mul(ShotSpeed).Wire()
-	_ = g.rt.Events.MulticastShotLaunched(recipients, g.nextShotID, x, y, vx, vy, float32(Range)/ShotSpeed)
+	for _, id := range recipients {
+		_ = g.rt.Events.SendShotLaunched(id, g.nextShotID, x, y, vx, vy, float32(Range)/ShotSpeed)
+	}
 }
 
 // First intersection of the relative segment with a circle at the origin.
@@ -148,13 +152,11 @@ func (g *Game) fly() {
 		}
 		if first <= 1 || !g.Open(end) {
 			x, y := p.pos.Add(d.Mul(min(first, 1))).Wire()
-			active := p.recipients[:0]
 			for _, id := range p.recipients {
 				if g.players[id] != nil {
-					active = append(active, id)
+					_ = g.rt.Events.SendShotStopped(id, p.id, x, y)
 				}
 			}
-			_ = g.rt.Events.MulticastShotStopped(active, p.id, x, y)
 			if victim != nil {
 				g.hit(g.actors[p.source], victim, -ShotDamage)
 				g.stats.Hits++
