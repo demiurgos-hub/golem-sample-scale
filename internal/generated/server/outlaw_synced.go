@@ -32,6 +32,8 @@ type SyncedOutlaw struct {
 	// golem_dirtyHandle tells the registry about the first change since a
 	// flush (see BindDirtyHandle); nil while the registry polls this entity.
 	golem_dirtyHandle *golem.DirtyHandle
+	// A nonempty registry flush guarantees another poll, even without Mark.
+	golem_repoll bool
 	// srv is a runtime-only back-reference set by CreateEntity; it is not part
 	// of wire or snapshot state.
 	srv *golem.Server
@@ -89,6 +91,7 @@ func (s *SyncedOutlaw) BindDirtyHandle(h *golem.DirtyHandle) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.golem_dirtyHandle = h
+	s.golem_repoll = false
 	if h != nil && h.Entity() == s {
 		h.SetDeltaAppender(s.golem_appendDelta)
 	}
@@ -99,6 +102,7 @@ func (s *SyncedOutlaw) golem_appendDelta(dst []byte) ([]byte, bool) {
 	s.mu.Lock()
 	mask := s.dirty
 	s.lastFlushMask = mask
+	s.golem_repoll = mask != 0
 	s.dirty = 0
 	if mask == 0 {
 		s.mu.Unlock()
@@ -133,7 +137,7 @@ func (s *SyncedOutlaw) golem_appendDelta(dst []byte) ([]byte, bool) {
 // golem_markDirty records changed fields and tells the registry about the
 // first ones since a flush. The caller holds s.mu.
 func (s *SyncedOutlaw) golem_markDirty(mask uint64) {
-	if s.dirty == 0 && s.golem_dirtyHandle != nil {
+	if s.dirty == 0 && !s.golem_repoll && s.golem_dirtyHandle != nil {
 		s.golem_dirtyHandle.Mark()
 	}
 	s.dirty |= mask
@@ -263,6 +267,7 @@ func (s *SyncedOutlaw) FlushDelta() *OutlawDelta {
 	s.lastFlushMask = mask
 	d := s.deltaFromMaskLocked(mask)
 	s.dirty = 0
+	s.golem_repoll = false
 	return d
 }
 
@@ -344,5 +349,6 @@ func (s *SyncedOutlaw) ApplyState(st *OutlawState) {
 	s.hp = st.Hp
 	s.life = st.Life
 	s.dirty = 0
+	s.golem_repoll = false
 	s.lastFlushMask = 0
 }
