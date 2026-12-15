@@ -157,9 +157,6 @@ func (s *SyncedOutlaw) SetPosition(x, y float32) {
 		changed = true
 	}
 	if changed {
-		if s.golem_dirtyHandle != nil {
-			s.golem_dirtyHandle.MarkPosXY(s.posX, s.posY)
-		}
 		s.golem_storePosXY(s.posX, s.posY)
 		s.revision++
 	}
@@ -425,7 +422,6 @@ func (s *SyncedOutlaw) FullUpdate() ([]byte, error) {
 func (s *SyncedOutlaw) ApplyState(st *OutlawState) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_posMoved := s.posX != st.PosX || s.posY != st.PosY
 	s.entityID = st.EntityId
 	s.posX = st.PosX
 	s.posY = st.PosY
@@ -435,7 +431,4 @@ func (s *SyncedOutlaw) ApplyState(st *OutlawState) {
 	_atomic.StoreInt32(&s.life, st.Life)
 	s.dirty = 0
 	s.lastFlushMask = 0
-	if _posMoved && s.golem_dirtyHandle != nil {
-		s.golem_dirtyHandle.MarkPosXY(st.PosX, st.PosY)
-	}
 }
