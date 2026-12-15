@@ -1,7 +1,5 @@
 package game
 
-import "math"
-
 const (
 	patrol = iota
 	chase
@@ -194,7 +192,7 @@ func (g *Game) follow(a *actor) {
 	n := d.Len()
 	start := a.pos
 	if n > 0 {
-		g.move(a, d.Mul(math.Min(1, speed/(float64(g.hz)*n))))
+		g.move(a, d.Mul(min(1, speed/(float64(g.hz)*n))))
 	}
 	if a.pos.Sub(p).Len() < 1e-6 {
 		a.route = a.route[1:]

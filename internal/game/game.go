@@ -250,10 +250,10 @@ func (a *actor) place(p V) {
 }
 func (g *Game) move(a *actor, d V) {
 	p := a.pos
-	if q := p.Add(V{X: d.X}); g.Fits(q, Radius) {
+	if q := p.Add(V{X: d.X}); d.X != 0 && g.Fits(q, Radius) {
 		p = q
 	}
-	if q := p.Add(V{Y: d.Y}); g.Fits(q, Radius) {
+	if q := p.Add(V{Y: d.Y}); d.Y != 0 && g.Fits(q, Radius) {
 		p = q
 	}
 	if p != a.pos {
@@ -293,11 +293,13 @@ func (g *Game) revive(a *actor) {
 	a.next = g.tick
 }
 func (g *Game) step() {
+	// A fatal hit sets respawn on this thread, and revive clears it after
+	// restoring HP. Avoid locking every live entity to read the same state.
 	g.tick++
 	for _, a := range g.players {
 		a.received = 0
 		a.prev = a.pos
-		if a.Hp() == 0 {
+		if a.respawn != 0 {
 			if g.tick >= a.respawn {
 				g.revive(a)
 			}
@@ -307,7 +309,7 @@ func (g *Game) step() {
 	}
 	for _, a := range g.npcs {
 		a.prev = a.pos
-		if a.Hp() == 0 {
+		if a.respawn != 0 {
 			if g.tick >= a.respawn {
 				g.revive(a)
 			}
@@ -317,7 +319,7 @@ func (g *Game) step() {
 	}
 	g.routes()
 	for _, a := range g.npcs {
-		if a.Hp() > 0 {
+		if a.respawn == 0 {
 			g.follow(a)
 		}
 	}
