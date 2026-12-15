@@ -5,18 +5,18 @@ go 1.26.0
 tool github.com/demiurgos-hub/golem-engine/cmd/golem-bake
 
 require (
-	github.com/demiurgos-hub/golem-engine v0.4.1-0.20261215194844-ba69bacb2c6a
-	github.com/demiurgos-hub/golem-engine/golem/collision v0.4.1-0.20261215194844-ba69bacb2c6a
-	github.com/demiurgos-hub/golem-engine/golem/collision/cp v0.4.1-0.20261215194844-ba69bacb2c6a
-	github.com/demiurgos-hub/golem-engine/golem/nav v0.4.1-0.20261215194844-ba69bacb2c6a
-	github.com/demiurgos-hub/golem-engine/golem/nav/kelindar v0.4.1-0.20261215194844-ba69bacb2c6a
+	github.com/demiurgos-hub/golem-engine v0.4.1-0.20261215202109-31fb5cf0d286
+	github.com/demiurgos-hub/golem-engine/golem/collision v0.4.1-0.20261215202109-31fb5cf0d286
+	github.com/demiurgos-hub/golem-engine/golem/collision/cp v0.4.1-0.20261215202109-31fb5cf0d286
+	github.com/demiurgos-hub/golem-engine/golem/nav v0.4.1-0.20261215202109-31fb5cf0d286
+	github.com/demiurgos-hub/golem-engine/golem/nav/kelindar v0.4.1-0.20261215202109-31fb5cf0d286
 )
 
 require (
 	github.com/alitto/pond/v2 v2.7.1 // indirect
 	github.com/coder/websocket v1.8.14 // indirect
-	github.com/demiurgos-hub/golem-engine/golem/geometry v0.1.1-0.20261215194844-ba69bacb2c6a // indirect
-	github.com/demiurgos-hub/golem-engine/golem/physics3d v0.1.1-0.20261215194844-ba69bacb2c6a // indirect
+	github.com/demiurgos-hub/golem-engine/golem/geometry v0.1.1-0.20261215202109-31fb5cf0d286 // indirect
+	github.com/demiurgos-hub/golem-engine/golem/physics3d v0.1.1-0.20261215202109-31fb5cf0d286 // indirect
 	github.com/dunglas/httpsfv v1.1.0 // indirect
 	github.com/jakecoffman/cp/v2 v2.4.0 // indirect
 	github.com/kelindar/intmap v1.5.0 // indirect
