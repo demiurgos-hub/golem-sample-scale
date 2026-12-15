@@ -1,5 +1,5 @@
-// Package game runs exclusively on Golem's tick thread, including all
-// lifecycle callbacks and generated command handlers.
+// Package game runs on Golem's tick thread. Independent NPC movement
+// joins before applying spatial index updates and simulating projectiles.
 package game
 
 import (
@@ -85,6 +85,7 @@ type Game struct {
 	tick, hz        int
 	actors, players map[int64]*actor
 	npcs, queue     []*actor
+	movement        [4]movementBatch
 	shots           []shot
 	nextShotID      int64
 	stats           Counters
@@ -249,6 +250,17 @@ func (a *actor) place(p V) {
 	a.SetPosition(p.Wire())
 }
 func (g *Game) move(a *actor, d V) {
+	if g.advance(a, d) {
+		g.reindex(a)
+	}
+}
+func (g *Game) reindex(a *actor) {
+	g.index.Update(a.EntityID(), a.pos.X*U, a.pos.Y*U)
+	a.indexed = a.pos
+}
+
+// advance mutates one actor only. Return whether the broadphase needs an update.
+func (g *Game) advance(a *actor, d V) bool {
 	p := a.pos
 	if q := p.Add(V{X: d.X}); d.X != 0 && g.Fits(q, Radius) {
 		p = q
@@ -258,12 +270,11 @@ func (g *Game) move(a *actor, d V) {
 	}
 	if p != a.pos {
 		a.place(p)
-		if diff := p.Sub(a.indexed); diff.Dot(diff) >= slack*slack {
-			g.index.Update(a.EntityID(), p.X*U, p.Y*U)
-			a.indexed = p
-		}
 		a.lastMove = g.tick
+		diff := p.Sub(a.indexed)
+		return diff.Dot(diff) >= slack*slack
 	}
+	return false
 }
 func (g *Game) revive(a *actor) {
 	p := a.home
@@ -318,10 +329,6 @@ func (g *Game) step() {
 		}
 	}
 	g.routes()
-	for _, a := range g.npcs {
-		if a.respawn == 0 {
-			g.follow(a)
-		}
-	}
+	g.advanceNPCs()
 	g.fly()
 }

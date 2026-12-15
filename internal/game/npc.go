@@ -1,5 +1,10 @@
 package game
 
+import (
+	"runtime"
+	"sync"
+)
+
 const (
 	patrol = iota
 	chase
@@ -179,7 +184,46 @@ func (g *Game) routes() {
 	g.stats.Deferred += len(g.queue)
 	g.stats.MaxPending = max(g.stats.MaxPending, len(g.queue))
 }
-func (g *Game) follow(a *actor) {
+
+type movementBatch struct {
+	moved []*actor
+	stuck int
+}
+
+// No NPC reads another actor between routing and projectile resolution.
+// Commit grid changes in the original order once every mover has finished.
+func (g *Game) advanceNPCs() {
+	count := min(runtime.GOMAXPROCS(0), len(g.movement), max(1, len(g.npcs)/512))
+	if count == 1 {
+		g.followRange(g.npcs, &g.movement[0])
+	} else {
+		var wg sync.WaitGroup
+		for i := 1; i < count; i++ {
+			part := g.npcs[i*len(g.npcs)/count : (i+1)*len(g.npcs)/count]
+			wg.Go(func() { g.followRange(part, &g.movement[i]) })
+		}
+		g.followRange(g.npcs[:len(g.npcs)/count], &g.movement[0])
+		wg.Wait()
+	}
+	for i := range count {
+		batch := &g.movement[i]
+		for _, a := range batch.moved {
+			g.reindex(a)
+		}
+		g.stats.Stuck += batch.stuck
+		batch.stuck = 0
+		clear(batch.moved)
+		batch.moved = batch.moved[:0]
+	}
+}
+func (g *Game) followRange(actors []*actor, batch *movementBatch) {
+	for _, a := range actors {
+		if a.respawn == 0 {
+			g.follow(a, batch)
+		}
+	}
+}
+func (g *Game) follow(a *actor, batch *movementBatch) {
 	if len(a.route) == 0 {
 		return
 	}
@@ -192,13 +236,15 @@ func (g *Game) follow(a *actor) {
 	n := d.Len()
 	start := a.pos
 	if n > 0 {
-		g.move(a, d.Mul(min(1, speed/(float64(g.hz)*n))))
+		if g.advance(a, d.Mul(min(1, speed/(float64(g.hz)*n)))) {
+			batch.moved = append(batch.moved, a)
+		}
 	}
 	if a.pos.Sub(p).Len() < 1e-6 {
 		a.route = a.route[1:]
 	} else if a.pos == start {
 		a.route = nil
 		a.next = g.tick + 1
-		g.stats.Stuck++
+		batch.stuck++
 	}
 }
