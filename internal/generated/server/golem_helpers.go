@@ -185,9 +185,10 @@ func RegisterPlayerWrapper(fn func(*SyncedPlayer) golem.Entity) {
 }
 
 func appendEntityRemoved(dst []byte, entityID int64, revision uint64) []byte {
-	var buf [32]byte
+	start := len(dst)
 	msg := EntityRemoved{EntityId: entityID, Revision: revision}
-	return _pb.AppendFramedMessage(dst, _golemEntityTagEntityRemoved, msg.golemAppendMarshal(buf[:0]))
+	dst = msg.golemAppendMarshal(append(dst, 0, 0))
+	return _pb.PatchFramedHeader(dst, start, _golemEntityTagEntityRemoved)
 }
 
 // MarshalEntityRemoved returns a serialized EntityUpdate containing an EntityRemoved payload.

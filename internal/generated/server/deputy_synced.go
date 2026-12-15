@@ -261,7 +261,6 @@ func (s *SyncedDeputy) golem_appendDeltaLocked(_dst []byte, _mask uint64) []byte
 	_start := len(_dst)
 	_b := _dst[:_start+_max]
 	_ = _b[_start+_max-1]
-	_b[_start] = byte(uint(_golemEntityTagDeputyDelta)<<3 | 2)
 	_p := _start + 2
 	if s.entityID != 0 {
 		_b[_p] = 0x08
@@ -290,6 +289,7 @@ func (s *SyncedDeputy) golem_appendDeltaLocked(_dst []byte, _mask uint64) []byte
 	}
 	_n := _p - (_start + 2)
 	if _golemEntityTagDeputyDelta < 16 && _n < 0x80 {
+		_b[_start] = byte((_golemEntityTagDeputyDelta&15)<<3 | 2)
 		_b[_start+1] = byte(_n)
 		_dst = _b[:_p]
 	} else {
@@ -318,7 +318,6 @@ func (s *SyncedDeputy) Golem_AppendFlushUpdate(_dst []byte, _queued *golem.Dirty
 	_start := len(_dst)
 	_b := _dst[:_start+_max]
 	_ = _b[_start+_max-1]
-	_b[_start] = byte(uint(_golemEntityTagDeputyDelta)<<3 | 2)
 	_p := _start + 2
 	if s.entityID != 0 {
 		_b[_p] = 0x08
@@ -347,6 +346,7 @@ func (s *SyncedDeputy) Golem_AppendFlushUpdate(_dst []byte, _queued *golem.Dirty
 	}
 	_n := _p - (_start + 2)
 	if _golemEntityTagDeputyDelta < 16 && _n < 0x80 {
+		_b[_start] = byte((_golemEntityTagDeputyDelta&15)<<3 | 2)
 		_b[_start+1] = byte(_n)
 		_dst = _b[:_p]
 	} else {
@@ -412,9 +412,20 @@ func (s *SyncedDeputy) MarshalCompactDeltaMask(mask uint64) ([]byte, error) {
 
 // Golem_AppendFullUpdate appends the requested view to a replication buffer.
 func (s *SyncedDeputy) Golem_AppendFullUpdate(_dst []byte, _public bool) []byte {
-	var _buf [256]byte
-	st := s.FullState()
-	return pb.AppendFramedMessage(_dst, _golemEntityTagDeputyState, st.golemAppendMarshal(_buf[:0]))
+	var st *DeputyState
+	s.mu.Lock()
+	st = &DeputyState{
+		EntityId: s.entityID,
+		PosX:     s.posX,
+		PosY:     s.posY,
+		Revision: s.revision,
+		Hp:       s.hp,
+		Life:     s.life,
+	}
+	s.mu.Unlock()
+	_start := len(_dst)
+	_dst = st.golemAppendMarshal(append(_dst, 0, 0))
+	return pb.PatchFramedHeader(_dst, _start, _golemEntityTagDeputyState)
 }
 
 func (s *SyncedDeputy) FullUpdate() ([]byte, error) {
