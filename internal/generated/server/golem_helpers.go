@@ -267,11 +267,7 @@ func (r *CommandRouter) Dispatch(senderID int64, data []byte) error {
 	}
 	switch p := msg.Payload.(type) {
 	case *ClientMessage_InputCommand:
-		owner, ok := r.srv.Owner(p.InputCommand.EntityId)
-		if !ok || owner != senderID {
-			return nil
-		}
-		raw, ok := r.srv.Get(p.InputCommand.EntityId)
+		raw, ok := r.srv.OwnedEntity(p.InputCommand.EntityId, senderID)
 		if !ok {
 			return nil
 		}

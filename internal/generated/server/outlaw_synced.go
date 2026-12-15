@@ -2,7 +2,9 @@
 package server
 
 import (
+	_math "math"
 	"sync"
+	_atomic "sync/atomic"
 
 	"github.com/demiurgos-hub/golem-engine/golem"
 	"github.com/demiurgos-hub/golem-engine/golem/pb"
@@ -20,10 +22,12 @@ const (
 )
 
 type SyncedOutlaw struct {
-	mu            sync.Mutex
-	entityID      int64
-	posX          float32
-	posY          float32
+	mu       sync.Mutex
+	entityID int64
+	posX     float32
+	posY     float32
+	// golem_posXY packs posX and posY for lock-free 2D Position() reads.
+	golem_posXY   _atomic.Uint64
 	hp            int32
 	life          int32
 	dirty         uint64
@@ -51,7 +55,12 @@ func NewSyncedOutlaw(posX float32, posY float32, hp int32, life int32, entityID 
 		_s.entityID = _id
 		break
 	}
+	_s.golem_storePosXY(posX, posY)
 	return _s
+}
+
+func (s *SyncedOutlaw) golem_storePosXY(_x, _y float32) {
+	s.golem_posXY.Store(uint64(_math.Float32bits(_x)) | uint64(_math.Float32bits(_y))<<32)
 }
 
 func (s *SyncedOutlaw) EntityID() int64 { return s.entityID }
@@ -127,9 +136,8 @@ func (s *SyncedOutlaw) IsPersistent() bool { return false }
 
 // Position returns the entity's current 2D world-space coordinates.
 func (s *SyncedOutlaw) Position() (float32, float32) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.posX, s.posY
+	_xy := s.golem_posXY.Load()
+	return _math.Float32frombits(uint32(_xy)), _math.Float32frombits(uint32(_xy >> 32))
 }
 
 // SetPosition updates the entity's 2D world-space coordinates.
@@ -148,6 +156,7 @@ func (s *SyncedOutlaw) SetPosition(x, y float32) {
 		changed = true
 	}
 	if changed {
+		s.golem_storePosXY(s.posX, s.posY)
 		s.revision++
 	}
 }
@@ -158,32 +167,28 @@ func (s *SyncedOutlaw) SetPosition(x, y float32) {
 func (s *SyncedOutlaw) GetSyncedOutlaw() *SyncedOutlaw { return s }
 
 func (s *SyncedOutlaw) Hp() int32 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.hp
+	return _atomic.LoadInt32(&s.hp)
 }
 
 func (s *SyncedOutlaw) SetHp(v int32) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.hp != v {
-		s.hp = v
+		_atomic.StoreInt32(&s.hp, v)
 		s.golem_markDirty(outlawFieldHp)
 		s.revision++
 	}
 }
 
 func (s *SyncedOutlaw) Life() int32 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.life
+	return _atomic.LoadInt32(&s.life)
 }
 
 func (s *SyncedOutlaw) SetLife(v int32) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.life != v {
-		s.life = v
+		_atomic.StoreInt32(&s.life, v)
 		s.golem_markDirty(outlawFieldLife)
 		s.revision++
 	}
@@ -241,29 +246,92 @@ func (s *SyncedOutlaw) FullState() *OutlawState {
 	}
 }
 
+// Golem_DirectFlushSelf returns the concrete *SyncedOutlaw pointer so the
+// registry enables direct slab flushing only when this entity is not wrapped
+// by an outer type that may override FlushUpdate.
+func (s *SyncedOutlaw) Golem_DirectFlushSelf() any { return s }
+
+// golem_appendDeltaLocked appends an EntityUpdate carrying OutlawDelta for
+// mask directly into dst without intermediate delta/envelope allocations.
+// Caller holds s.mu.
+func (s *SyncedOutlaw) golem_appendDeltaLocked(_dst []byte, _mask uint64) []byte {
+	_start := len(_dst)
+	_dst = append(_dst, byte(_golemEntityTagOutlawDelta<<3|2), 0)
+	if s.entityID != 0 {
+		_dst = pb.AppendTag(_dst, 1, 0)
+		_dst = pb.AppendInt64(_dst, s.entityID)
+	}
+	if _mask&outlawFieldPosX != 0 {
+		_dst = pb.AppendTag(_dst, 2, 5)
+		_dst = pb.AppendFloat32(_dst, s.posX)
+	}
+	if _mask&outlawFieldPosY != 0 {
+		_dst = pb.AppendTag(_dst, 3, 5)
+		_dst = pb.AppendFloat32(_dst, s.posY)
+	}
+	if s.revision != 0 {
+		_dst = pb.AppendTag(_dst, 1000, 0)
+		_dst = pb.AppendUint64(_dst, s.revision)
+	}
+	if _mask&outlawFieldHp != 0 {
+		_dst = pb.AppendTag(_dst, 4, 0)
+		_dst = pb.AppendInt32(_dst, s.hp)
+	}
+	if _mask&outlawFieldLife != 0 {
+		_dst = pb.AppendTag(_dst, 5, 0)
+		_dst = pb.AppendInt32(_dst, s.life)
+	}
+	return pb.PatchFramedHeader(_dst, _start, _golemEntityTagOutlawDelta)
+}
+
+// Golem_AppendFlushUpdate flushes dirty fields directly into dst and returns
+// the extended slice and flushed field mask (0 if nothing changed).
+func (s *SyncedOutlaw) Golem_AppendFlushUpdate(_dst []byte) ([]byte, uint64, error) {
+	s.mu.Lock()
+	_mask := s.dirty
+	s.lastFlushMask = _mask
+	s.dirty = 0
+	if _mask == 0 {
+		s.mu.Unlock()
+		return _dst, 0, nil
+	}
+	_dst = s.golem_appendDeltaLocked(_dst, _mask)
+	s.mu.Unlock()
+	return _dst, _mask, nil
+}
+
+// Golem_AppendDeltaMask appends an EntityUpdate delta for the current values
+// selected by mask directly into dst.
+func (s *SyncedOutlaw) Golem_AppendDeltaMask(_dst []byte, _mask uint64) ([]byte, error) {
+	if _mask == 0 {
+		return _dst, nil
+	}
+	s.mu.Lock()
+	_dst = s.golem_appendDeltaLocked(_dst, _mask)
+	s.mu.Unlock()
+	return _dst, nil
+}
+
 func (s *SyncedOutlaw) FlushUpdate() ([]byte, error) {
-	d := s.FlushDelta()
-	if d == nil {
-		return nil, nil
+	var _buf [128]byte
+	_out, _mask, _err := s.Golem_AppendFlushUpdate(_buf[:0])
+	if _err != nil || _mask == 0 {
+		return nil, _err
 	}
-	msg := &EntityUpdate{
-		Payload: &EntityUpdate_OutlawDelta{OutlawDelta: d},
-	}
-	return msg.Marshal(), nil
+	return append([]byte(nil), _out...), nil
 }
 
 // MarshalDeltaMask returns an EntityUpdate delta for the current values in mask.
 func (s *SyncedOutlaw) MarshalDeltaMask(mask uint64) ([]byte, error) {
-	s.mu.Lock()
-	d := s.deltaFromMaskLocked(mask)
-	s.mu.Unlock()
-	if d == nil {
+	if mask == 0 {
 		return nil, nil
 	}
-	msg := &EntityUpdate{
-		Payload: &EntityUpdate_OutlawDelta{OutlawDelta: d},
+	var _buf [128]byte
+	_out, _err := s.Golem_AppendDeltaMask(_buf[:0], mask)
+	if _err != nil || len(_out) == 0 {
+		return nil, _err
 	}
-	return msg.Marshal(), nil
+	return append([]byte(nil), _out...), nil
 }
 
 // MarshalCompactDeltaMask returns a compact datagram record for current values in mask.
@@ -302,9 +370,10 @@ func (s *SyncedOutlaw) ApplyState(st *OutlawState) {
 	s.entityID = st.EntityId
 	s.posX = st.PosX
 	s.posY = st.PosY
+	s.golem_storePosXY(st.PosX, st.PosY)
 	s.revision = st.Revision
-	s.hp = st.Hp
-	s.life = st.Life
+	_atomic.StoreInt32(&s.hp, st.Hp)
+	_atomic.StoreInt32(&s.life, st.Life)
 	s.dirty = 0
 	s.lastFlushMask = 0
 }
