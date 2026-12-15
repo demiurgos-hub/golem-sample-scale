@@ -29,14 +29,15 @@ type SyncedPlayer struct {
 	entityID int64
 	posX     float32
 	posY     float32
-	// golem_posXY packs posX and posY for lock-free 2D Position() reads.
-	golem_posXY   _atomic.Uint64
-	hp            int32
-	self          bool
-	life          int32
+	// Flush state kept in cache line 0 alongside coordinates and tick vars.
 	dirty         uint64
 	lastFlushMask uint64
 	revision      uint64
+	hp            int32
+	self          bool
+	life          int32
+	// golem_posXY packs posX and posY for lock-free 2D Position() reads.
+	golem_posXY _atomic.Uint64
 	// golem_dirtyHandle tells the registry about the first change since a
 	// flush (see BindDirtyHandle); nil while the registry polls this entity.
 	golem_dirtyHandle *golem.DirtyHandle
@@ -322,9 +323,11 @@ func (s *SyncedPlayer) golem_appendDeltaLocked(_dst []byte, _mask uint64) []byte
 	_n := _p - (_start + 2)
 	if _golemEntityTagPlayerDelta < 16 && _n < 0x80 {
 		_b[_start+1] = byte(_n)
-		return _b[:_p]
+		_dst = _b[:_p]
+	} else {
+		_dst = pb.PatchFramedHeader(_b[:_p], _start, _golemEntityTagPlayerDelta)
 	}
-	return pb.PatchFramedHeader(_b[:_p], _start, _golemEntityTagPlayerDelta)
+	return _dst
 }
 
 // Golem_AppendFlushUpdate flushes dirty fields directly into dst and returns
@@ -341,7 +344,49 @@ func (s *SyncedPlayer) Golem_AppendFlushUpdate(_dst []byte) ([]byte, uint64, err
 		s.mu.Unlock()
 		return _dst, 0, nil
 	}
-	_dst = s.golem_appendDeltaLocked(_dst, _mask)
+	const _max = 77
+	_dst = pb.Grow(_dst, _max)
+	_start := len(_dst)
+	_b := _dst[:_start+_max]
+	_ = _b[_start+_max-1]
+	_b[_start] = byte(uint(_golemEntityTagPlayerDelta)<<3 | 2)
+	_p := _start + 2
+	if s.entityID != 0 {
+		_b[_p] = 0x08
+		_p = pb.PutInt64(_b, _p+1, s.entityID)
+	}
+	if _mask&playerFieldPosX != 0 {
+		_b[_p] = 0x15
+		_p = pb.PutFloat32(_b, _p+1, s.posX)
+	}
+	if _mask&playerFieldPosY != 0 {
+		_b[_p] = 0x1d
+		_p = pb.PutFloat32(_b, _p+1, s.posY)
+	}
+	if s.revision != 0 {
+		_b[_p] = 0xc0
+		_b[_p+1] = 0x3e
+		_p = pb.PutUint64(_b, _p+2, s.revision)
+	}
+	if _mask&playerFieldHp != 0 {
+		_b[_p] = 0x20
+		_p = pb.PutInt32(_b, _p+1, s.hp)
+	}
+	if _mask&playerFieldSelf != 0 {
+		_b[_p] = 0x28
+		_p = pb.PutBool(_b, _p+1, s.self)
+	}
+	if _mask&playerFieldLife != 0 {
+		_b[_p] = 0x30
+		_p = pb.PutInt32(_b, _p+1, s.life)
+	}
+	_n := _p - (_start + 2)
+	if _golemEntityTagPlayerDelta < 16 && _n < 0x80 {
+		_b[_start+1] = byte(_n)
+		_dst = _b[:_p]
+	} else {
+		_dst = pb.PatchFramedHeader(_b[:_p], _start, _golemEntityTagPlayerDelta)
+	}
 	s.mu.Unlock()
 	return _dst, _mask, nil
 }
