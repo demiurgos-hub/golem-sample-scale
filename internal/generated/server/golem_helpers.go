@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/demiurgos-hub/golem-engine/golem"
+	_pb "github.com/demiurgos-hub/golem-engine/golem/pb"
 	"github.com/demiurgos-hub/golem-engine/golem/snapshot"
 )
 
@@ -376,28 +377,36 @@ func NewEventBroadcaster(srv *golem.Server) *EventBroadcaster {
 
 // SendImpact sends a Impact event to a single session.
 func (_b *EventBroadcaster) SendImpact(sessionID int64, amount int32, victim int64) error {
-	_evt := &ImpactEvent{Amount: amount, Victim: victim}
-	_se := &ServerEvent{Payload: &ServerEvent_ImpactEvent{ImpactEvent: _evt}}
-	return _b.srv.SendServerEvent(sessionID, golem.EventStream, _se.Marshal())
+	_evt := ImpactEvent{Amount: amount, Victim: victim}
+	var _inner [128]byte
+	var _env [144]byte
+	_data := _pb.AppendFramedMessage(_env[:0], _golemEventTagImpactEvent, _evt.golemAppendMarshal(_inner[:0]))
+	return _b.srv.SendServerEvent(sessionID, golem.EventStream, _data)
 }
 
 // SendNotice sends a Notice event to a single session.
 func (_b *EventBroadcaster) SendNotice(sessionID int64, message string) error {
-	_evt := &NoticeEvent{Message: message}
-	_se := &ServerEvent{Payload: &ServerEvent_NoticeEvent{NoticeEvent: _evt}}
-	return _b.srv.SendServerEvent(sessionID, golem.EventStream, _se.Marshal())
+	_evt := NoticeEvent{Message: message}
+	var _inner [128]byte
+	var _env [144]byte
+	_data := _pb.AppendFramedMessage(_env[:0], _golemEventTagNoticeEvent, _evt.golemAppendMarshal(_inner[:0]))
+	return _b.srv.SendServerEvent(sessionID, golem.EventStream, _data)
 }
 
 // SendShotLaunched sends a ShotLaunched event to a single session.
 func (_b *EventBroadcaster) SendShotLaunched(sessionID int64, shotId int64, x float32, y float32, vx float32, vy float32, maxDuration float32) error {
-	_evt := &ShotLaunchedEvent{ShotId: shotId, X: x, Y: y, Vx: vx, Vy: vy, MaxDuration: maxDuration}
-	_se := &ServerEvent{Payload: &ServerEvent_ShotLaunchedEvent{ShotLaunchedEvent: _evt}}
-	return _b.srv.SendServerEvent(sessionID, golem.EventStream, _se.Marshal())
+	_evt := ShotLaunchedEvent{ShotId: shotId, X: x, Y: y, Vx: vx, Vy: vy, MaxDuration: maxDuration}
+	var _inner [128]byte
+	var _env [144]byte
+	_data := _pb.AppendFramedMessage(_env[:0], _golemEventTagShotLaunchedEvent, _evt.golemAppendMarshal(_inner[:0]))
+	return _b.srv.SendServerEvent(sessionID, golem.EventStream, _data)
 }
 
 // SendShotStopped sends a ShotStopped event to a single session.
 func (_b *EventBroadcaster) SendShotStopped(sessionID int64, shotId int64, x float32, y float32) error {
-	_evt := &ShotStoppedEvent{ShotId: shotId, X: x, Y: y}
-	_se := &ServerEvent{Payload: &ServerEvent_ShotStoppedEvent{ShotStoppedEvent: _evt}}
-	return _b.srv.SendServerEvent(sessionID, golem.EventStream, _se.Marshal())
+	_evt := ShotStoppedEvent{ShotId: shotId, X: x, Y: y}
+	var _inner [128]byte
+	var _env [144]byte
+	_data := _pb.AppendFramedMessage(_env[:0], _golemEventTagShotStoppedEvent, _evt.golemAppendMarshal(_inner[:0]))
+	return _b.srv.SendServerEvent(sessionID, golem.EventStream, _data)
 }

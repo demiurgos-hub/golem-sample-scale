@@ -244,6 +244,13 @@ type ServerEvent_ShotStoppedEvent struct{ ShotStoppedEvent *ShotStoppedEvent }
 
 func (*ServerEvent_ShotStoppedEvent) isServerEventPayload() {}
 
+const (
+	_golemEventTagImpactEvent       = 1
+	_golemEventTagNoticeEvent       = 2
+	_golemEventTagShotLaunchedEvent = 3
+	_golemEventTagShotStoppedEvent  = 4
+)
+
 // Marshal encodes the envelope to protobuf wire format.
 func (m *ServerEvent) Marshal() []byte {
 	var _buf [128]byte

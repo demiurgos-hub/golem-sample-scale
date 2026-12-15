@@ -423,6 +423,7 @@ func (s *SyncedPlayer) PublicReplicationMask(mask uint64) uint64 {
 func (s *SyncedPlayer) ApplyState(st *PlayerState) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	_posMoved := s.posX != st.PosX || s.posY != st.PosY
 	s.entityID = st.EntityId
 	s.posX = st.PosX
 	s.posY = st.PosY
@@ -433,4 +434,7 @@ func (s *SyncedPlayer) ApplyState(st *PlayerState) {
 	_atomic.StoreInt32(&s.life, st.Life)
 	s.dirty = 0
 	s.lastFlushMask = 0
+	if _posMoved && s.golem_dirtyHandle != nil {
+		s.golem_dirtyHandle.Mark()
+	}
 }
