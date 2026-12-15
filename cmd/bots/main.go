@@ -18,6 +18,7 @@ import (
 	"time"
 
 	gc "github.com/demiurgos-hub/golem-engine/golem-go-client"
+	"golem-sample-scale/internal/game"
 	c "golem-sample-scale/internal/generated/client"
 	"golem-sample-scale/internal/world"
 )
@@ -84,6 +85,9 @@ func dial(ctx context.Context, cl *c.Client) error {
 			plan.Primary = *plan.Fallback
 		}
 		plan.Fallback = nil
+	}
+	plan.ResolveOptions = func(_ context.Context, opts gc.ConnectOptions) (gc.ConnectOptions, error) {
+		return gc.ApplyConnectOptions(opts, gc.WithQueryParam("client", game.BotClient))
 	}
 	return cl.ConnectPlan(ctx, plan)
 }

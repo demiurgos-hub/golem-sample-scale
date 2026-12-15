@@ -74,10 +74,9 @@ func main() {
 		if err := g.Populate(outlaws, deputies); err != nil {
 			return err
 		}
-		// Browser tests need both players in the same town. Place NPCs
-		// across the full map before limiting the player spawn choices.
+		// Keep browser players together without hiding towns from bots.
 		if *profile == "nearby" || *profile == "empty" {
-			m.Towns = m.Towns[:1]
+			g.SpawnTowns = m.Towns[:1]
 		}
 		return nil
 	}

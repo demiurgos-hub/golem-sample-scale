@@ -63,6 +63,16 @@ func (m *Map) At(x, y int) byte {
 func (m *Map) Open(p V) bool {
 	return p.X >= 0 && p.Y >= 0 && p.X < Size && p.Y < Size && m.At(int(p.X), int(p.Y)) < Water
 }
+func (m *Map) InTown(p V) bool {
+	for _, t := range m.Towns {
+		// Include the western road entrance and the eastern saloon wall.
+		dx, dy := int(p.X)-int(t.X), int(p.Y)-int(t.Y)
+		if dx >= -20 && dx <= 10 && dy >= -13 && dy <= 13 {
+			return true
+		}
+	}
+	return false
+}
 func (m *Map) Fits(p V, r float64) bool {
 	for _, dx := range [2]float64{-r, r} {
 		for _, dy := range [2]float64{-r, r} {

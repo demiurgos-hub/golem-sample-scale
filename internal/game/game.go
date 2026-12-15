@@ -6,6 +6,7 @@ import (
 	"log"
 	"math"
 	"math/rand"
+	"net/http"
 
 	"github.com/demiurgos-hub/golem-engine/golem"
 	"github.com/demiurgos-hub/golem-engine/golem/collision"
@@ -16,6 +17,8 @@ import (
 )
 
 type V = world.V
+
+const BotClient = "bot"
 
 const (
 	Player       = 1
@@ -78,6 +81,7 @@ type actor struct {
 }
 type Game struct {
 	*world.Map
+	SpawnTowns      []V
 	rt              *s.Runtime
 	index           *cp.CpBackend
 	nav             *world.Navigator
@@ -96,9 +100,13 @@ func (g *Game) ticks(seconds float64) int { return int(math.Ceil(seconds * float
 func (g *Game) after(seconds float64) int { return g.tick + g.ticks(seconds) }
 func New(rt *s.Runtime, m *world.Map, hz int) *Game {
 	g := &Game{Map: m, rt: rt, hz: hz, index: cp.New(), nav: m.Navigator(), rng: rand.New(rand.NewSource(world.Seed)), actors: map[int64]*actor{}, players: map[int64]*actor{}}
+	g.SpawnTowns = m.Towns
 	srv := rt.Server
 	srv.SetNavBackend(g.nav)
 
+	srv.OnUpgrade(func(r *http.Request) (any, error) {
+		return r.URL.Query().Get("client"), nil
+	})
 	srv.OnConnect(g.connect)
 	srv.OnDisconnect(func(session *golem.Session) { g.leave(session.ID) })
 	rt.Commands.OnInput(g.input)
@@ -147,7 +155,7 @@ func (g *Game) register(a *actor) {
 	a.indexed = a.pos
 }
 func (g *Game) connect(session *golem.Session) {
-	a := makeActor(g.spawn(V{}), Player)
+	a := makeActor(g.spawn(session, V{}), Player)
 	a.session = session.ID
 	a.conn = session
 	if err := g.rt.Server.SpawnAvatar(session, a.actorEntity, golem.AvatarOptions{FOIRadius: Sight * U, FOIMargin: Margin * U}); err != nil {
@@ -167,12 +175,21 @@ func (g *Game) leave(id int64) {
 	}
 }
 
-// Prefer a quiet piece of street close to both a patrol and a threat.
-// Return to the closest town on respawn. No per-session scenery or NPCs.
-func (g *Game) spawn(from V) V {
+func (g *Game) spawn(session *golem.Session, from V) V {
+	if session != nil && session.Data == BotClient {
+		for {
+			p := world.Center(g.rng.Intn(world.Size), g.rng.Intn(world.Size))
+			if g.Fits(p, Radius) && !g.InTown(p) {
+				return p
+			}
+		}
+	}
+
+	// Prefer a quiet street close to both a patrol and a threat.
+	// Return to the closest town on respawn.
 	best := math.Inf(-1)
 	var chosen V
-	for i, t := range g.Towns {
+	for i, t := range g.SpawnTowns {
 		for _, dx := range []float64{0, -2, 2, -4, -6, 4} {
 			p := t.Add(V{X: dx})
 			if !g.Open(p) {
@@ -268,7 +285,7 @@ func (g *Game) move(a *actor, d V) {
 func (g *Game) revive(a *actor) {
 	p := a.home
 	if a.Kind() == Player {
-		p = g.spawn(a.pos)
+		p = g.spawn(a.conn, a.pos)
 		a.place(p)
 		g.index.Update(a.EntityID(), p.X*U, p.Y*U)
 		a.indexed = p

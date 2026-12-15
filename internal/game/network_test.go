@@ -96,6 +96,40 @@ func TestGeneratedOwnership(t *testing.T) {
 	}
 }
 
+func TestBotSpawns(t *testing.T) {
+	_, rt := s.NewServer(golem.ServerConfig{TickRate: 60, CellSize: 256})
+	m := world.Generate(world.Seed)
+	g := New(rt, m, 60)
+	g.SpawnTowns = m.Towns[:1]
+	g.connect(&golem.Session{ID: 1})
+	if p := g.players[1].pos; !m.InTown(p) || p.Y != m.Towns[0].Y {
+		t.Fatal("browser player missed the starting town", p)
+	}
+
+	const bots = 128
+	for life := 1; life <= 2; life++ {
+		quadrants := map[[2]bool]bool{}
+		for i := range bots {
+			id := int64(i + 2)
+			if life == 1 {
+				g.connect(&golem.Session{ID: id, Data: BotClient})
+			} else {
+				a := g.players[id]
+				g.hit(nil, a, -MaxHP)
+				g.revive(a)
+			}
+			p := g.players[id].pos
+			if !m.Fits(p, Radius) || m.InTown(p) {
+				t.Fatalf("bot %d life %d spawned at %v", id, life, p)
+			}
+			quadrants[[2]bool{p.X >= world.Size/2, p.Y >= world.Size/2}] = true
+		}
+		if len(quadrants) != 4 {
+			t.Fatalf("bot life %d covered only %d quadrants", life, len(quadrants))
+		}
+	}
+}
+
 func TestFullPopulation(t *testing.T) {
 	_, rt := s.NewServer(golem.ServerConfig{TickRate: 60, CellSize: 256})
 	m := world.Generate(world.Seed)
@@ -111,7 +145,7 @@ func TestFullPopulation(t *testing.T) {
 			t.Fatal("bad home", a.home)
 		}
 	}
-	p := g.spawn(V{})
+	p := g.spawn(nil, V{})
 	if !m.Fits(p, Radius) {
 		t.Fatal(p)
 	}
