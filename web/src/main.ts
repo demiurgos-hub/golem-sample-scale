@@ -13,7 +13,7 @@ import { createClient, sendInputOrdered, type Client } from "./protocol/client";
 import { SyncedPlayer } from "./protocol/PlayerSynced";
 import { SyncedOutlaw } from "./protocol/OutlawSynced";
 import { SyncedDeputy } from "./protocol/DeputySynced";
-import { views, animate, sprites, impact, mountTrails } from "./views";
+import { views, animate, facing, sprites, impact, mountTrails } from "./views";
 import { chunks, T } from "./art";
 import "./style.css";
 
@@ -100,6 +100,7 @@ function local(c: Client) {
 }
 function controls(c: Client) {
   const held = new Set<string>();
+  const input = { reset, face: 0 };
   let seq = 0,
     selected = "",
     timer = 0;
@@ -111,6 +112,7 @@ function controls(c: Client) {
       Number(held.has(key) || held.has(arrow));
     const dx = down("KeyD", "ArrowRight") - down("KeyA", "ArrowLeft");
     const dy = down("KeyS", "ArrowDown") - down("KeyW", "ArrowUp");
+    if (dx || dy) input.face = facing(dx, dy);
     sendInputOrdered(c, me.entityId, action, dx, dy, me.life, ++seq);
   }
   function reset() {
@@ -172,7 +174,7 @@ function controls(c: Client) {
   setInterval(() => {
     if (held.size) send();
   }, 100);
-  return reset;
+  return input;
 }
 
 function status(s: GolemConnectionStatus) {
@@ -233,12 +235,12 @@ class Frontier extends Phaser.Scene {
   create() {
     const plugin = this.golem,
       c = plugin.client,
-      reset = controls(c),
+      input = controls(c),
       trails = mountTrails(this);
     const offStatus = plugin.onStatus((s) => {
       status(s);
       if (s.type !== "connected") {
-        reset();
+        input.reset();
         trails.clear();
       }
     });
@@ -268,7 +270,7 @@ class Frontier extends Phaser.Scene {
     const render = chunks(this, map);
     this.draw = (time, dt) => {
       trails.update(time);
-      const me = animate(this, time, dt);
+      const me = animate(this, time, dt, input.face);
       if (!me) return;
       cam.centerOn(
         snapCenter(me.x, cam.displayWidth, cam.zoomX),

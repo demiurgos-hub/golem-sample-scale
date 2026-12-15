@@ -8,6 +8,12 @@ import { scale, T } from "./art";
 
 const walkSpeed = 5 * T; // pixels per second, matching game.Speed
 
+export function facing(dx: number, dy: number) {
+  // Favor the side pose on diagonals, allowing for float32 rounding.
+  if (Math.abs(dy) > Math.abs(dx) * 1.01) return dy > 0 ? 0 : 2;
+  return dx > 0 ? 1 : 3;
+}
+
 // Small directional paper dolls, drawn once per frame into a shared atlas.
 export function sprites(s: Phaser.Scene) {
   const tex = s.textures.createCanvas("riders", 24 * 12, 32 * 4)!;
@@ -153,8 +159,7 @@ class Rider extends Phaser.GameObjects.Container {
     const dx = x - this.targetX,
       dy = y - this.targetY;
     if (dx || dy) {
-      this.face =
-        Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : dy > 0 ? 0 : 2;
+      if (!this.self) this.face = facing(dx, dy);
       this.walkingUntil = this.scene.time.now + 135;
     }
     this.targetX = x;
@@ -264,12 +269,21 @@ export const views = () =>
     Outlaw: v.Outlaw.prefab(rider),
     Deputy: v.Deputy.prefab(rider),
   }));
-export function animate(scene: Phaser.Scene, time: number, dt: number) {
+export function animate(
+  scene: Phaser.Scene,
+  time: number,
+  dt: number,
+  localFace: number,
+) {
   let me: Rider | undefined;
   for (const obj of scene.children.list)
     if (obj instanceof Rider) {
+      if (obj.self) {
+        // Sliding along obstacles can change the movement axis mid-diagonal.
+        obj.face = localFace;
+        me = obj;
+      }
       obj.animate(time, dt);
-      if (obj.self) me = obj;
     }
   return me;
 }
