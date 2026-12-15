@@ -109,9 +109,9 @@ func (s *SyncedPlayer) golem_appendDelta(dst []byte) ([]byte, bool) {
 		s.mu.Unlock()
 		return dst, false
 	}
-	var storage [96]byte
 	var w pb.Writer
-	w.Reset(storage[:0])
+	w.Reset(dst)
+	start := w.BeginMessage(6)
 	if s.entityID != 0 {
 		w.Tag(1, 0).Int64(s.entityID)
 	}
@@ -134,9 +134,7 @@ func (s *SyncedPlayer) golem_appendDelta(dst []byte) ([]byte, bool) {
 		w.Tag(6, 0).Int32(s.life)
 	}
 	s.mu.Unlock()
-	body := w.Finish()
-	w.Reset(dst)
-	w.Tag(6, 2).Bytes(body)
+	w.EndMessage(start)
 	return w.Finish(), mask&playerOwnerOnlyMask == 0
 }
 
