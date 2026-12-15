@@ -156,10 +156,10 @@ func (s *SyncedDeputy) SetPosition(x, y float32) {
 		changed = true
 	}
 	if changed {
-		s.golem_storePosXY(s.posX, s.posY)
 		if s.golem_dirtyHandle != nil {
-			s.golem_dirtyHandle.MarkPos()
+			s.golem_dirtyHandle.MarkPosXY(s.posX, s.posY)
 		}
+		s.golem_storePosXY(s.posX, s.posY)
 		s.revision++
 	}
 }
@@ -258,33 +258,44 @@ func (s *SyncedDeputy) Golem_DirectFlushSelf() any { return s }
 // mask directly into dst without intermediate delta/envelope allocations.
 // Caller holds s.mu.
 func (s *SyncedDeputy) golem_appendDeltaLocked(_dst []byte, _mask uint64) []byte {
+	const _max = 75
+	_dst = pb.Grow(_dst, _max)
 	_start := len(_dst)
-	_dst = append(_dst, byte(_golemEntityTagDeputyDelta<<3|2), 0)
+	_b := _dst[:_start+_max]
+	_ = _b[_start+_max-1]
+	_b[_start] = byte(uint(_golemEntityTagDeputyDelta)<<3 | 2)
+	_p := _start + 2
 	if s.entityID != 0 {
-		_dst = pb.AppendTag(_dst, 1, 0)
-		_dst = pb.AppendInt64(_dst, s.entityID)
+		_b[_p] = 0x08
+		_p = pb.PutInt64(_b, _p+1, s.entityID)
 	}
 	if _mask&deputyFieldPosX != 0 {
-		_dst = pb.AppendTag(_dst, 2, 5)
-		_dst = pb.AppendFloat32(_dst, s.posX)
+		_b[_p] = 0x15
+		_p = pb.PutFloat32(_b, _p+1, s.posX)
 	}
 	if _mask&deputyFieldPosY != 0 {
-		_dst = pb.AppendTag(_dst, 3, 5)
-		_dst = pb.AppendFloat32(_dst, s.posY)
+		_b[_p] = 0x1d
+		_p = pb.PutFloat32(_b, _p+1, s.posY)
 	}
 	if s.revision != 0 {
-		_dst = pb.AppendTag(_dst, 1000, 0)
-		_dst = pb.AppendUint64(_dst, s.revision)
+		_b[_p] = 0xc0
+		_b[_p+1] = 0x3e
+		_p = pb.PutUint64(_b, _p+2, s.revision)
 	}
 	if _mask&deputyFieldHp != 0 {
-		_dst = pb.AppendTag(_dst, 4, 0)
-		_dst = pb.AppendInt32(_dst, s.hp)
+		_b[_p] = 0x20
+		_p = pb.PutInt32(_b, _p+1, s.hp)
 	}
 	if _mask&deputyFieldLife != 0 {
-		_dst = pb.AppendTag(_dst, 5, 0)
-		_dst = pb.AppendInt32(_dst, s.life)
+		_b[_p] = 0x28
+		_p = pb.PutInt32(_b, _p+1, s.life)
 	}
-	return pb.PatchFramedHeader(_dst, _start, _golemEntityTagDeputyDelta)
+	_n := _p - (_start + 2)
+	if _golemEntityTagDeputyDelta < 16 && _n < 0x80 {
+		_b[_start+1] = byte(_n)
+		return _b[:_p]
+	}
+	return pb.PatchFramedHeader(_b[:_p], _start, _golemEntityTagDeputyDelta)
 }
 
 // Golem_AppendFlushUpdate flushes dirty fields directly into dst and returns
@@ -384,6 +395,6 @@ func (s *SyncedDeputy) ApplyState(st *DeputyState) {
 	s.dirty = 0
 	s.lastFlushMask = 0
 	if _posMoved && s.golem_dirtyHandle != nil {
-		s.golem_dirtyHandle.MarkPos()
+		s.golem_dirtyHandle.MarkPosXY(st.PosX, st.PosY)
 	}
 }
