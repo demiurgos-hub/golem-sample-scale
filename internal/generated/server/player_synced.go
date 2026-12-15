@@ -162,6 +162,9 @@ func (s *SyncedPlayer) SetPosition(x, y float32) {
 	}
 	if changed {
 		s.golem_storePosXY(s.posX, s.posY)
+		if s.golem_dirtyHandle != nil {
+			s.golem_dirtyHandle.MarkPos()
+		}
 		s.revision++
 	}
 }
@@ -321,6 +324,9 @@ func (s *SyncedPlayer) Golem_AppendFlushUpdate(_dst []byte) ([]byte, uint64, err
 	s.lastFlushMask = _mask
 	s.dirty = 0
 	if _mask == 0 {
+		if s.golem_dirtyHandle != nil {
+			s.golem_dirtyHandle.ClearQueued()
+		}
 		s.mu.Unlock()
 		return _dst, 0, nil
 	}
@@ -435,6 +441,6 @@ func (s *SyncedPlayer) ApplyState(st *PlayerState) {
 	s.dirty = 0
 	s.lastFlushMask = 0
 	if _posMoved && s.golem_dirtyHandle != nil {
-		s.golem_dirtyHandle.Mark()
+		s.golem_dirtyHandle.MarkPos()
 	}
 }
