@@ -89,7 +89,47 @@ func (s *SyncedDeputy) BindDirtyHandle(h *golem.DirtyHandle) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.golem_dirtyHandle = h
+	if h != nil && h.Entity() == s {
+		h.SetDeltaAppender(s.golem_appendDelta)
+	}
 	return h != nil
+}
+
+func (s *SyncedDeputy) golem_appendDelta(dst []byte) ([]byte, bool) {
+	s.mu.Lock()
+	mask := s.dirty
+	s.lastFlushMask = mask
+	s.dirty = 0
+	if mask == 0 {
+		s.mu.Unlock()
+		return dst, false
+	}
+	var storage [96]byte
+	var w pb.Writer
+	w.Reset(storage[:0])
+	if s.entityID != 0 {
+		w.Tag(1, 0).Int64(s.entityID)
+	}
+	if mask&deputyFieldPosX != 0 {
+		w.Tag(2, 5).Float32(s.posX)
+	}
+	if mask&deputyFieldPosY != 0 {
+		w.Tag(3, 5).Float32(s.posY)
+	}
+	if s.revision != 0 {
+		w.Tag(1000, 0).Uint64(s.revision)
+	}
+	if mask&deputyFieldHp != 0 {
+		w.Tag(4, 0).Int32(s.hp)
+	}
+	if mask&deputyFieldLife != 0 {
+		w.Tag(5, 0).Int32(s.life)
+	}
+	s.mu.Unlock()
+	body := w.Finish()
+	w.Reset(dst)
+	w.Tag(2, 2).Bytes(body)
+	return w.Finish(), true
 }
 
 // golem_markDirty records changed fields and tells the registry about the

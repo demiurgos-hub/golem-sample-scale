@@ -94,7 +94,50 @@ func (s *SyncedPlayer) BindDirtyHandle(h *golem.DirtyHandle) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.golem_dirtyHandle = h
+	if h != nil && h.Entity() == s {
+		h.SetDeltaAppender(s.golem_appendDelta)
+	}
 	return h != nil
+}
+
+func (s *SyncedPlayer) golem_appendDelta(dst []byte) ([]byte, bool) {
+	s.mu.Lock()
+	mask := s.dirty
+	s.lastFlushMask = mask
+	s.dirty = 0
+	if mask == 0 {
+		s.mu.Unlock()
+		return dst, false
+	}
+	var storage [96]byte
+	var w pb.Writer
+	w.Reset(storage[:0])
+	if s.entityID != 0 {
+		w.Tag(1, 0).Int64(s.entityID)
+	}
+	if mask&playerFieldPosX != 0 {
+		w.Tag(2, 5).Float32(s.posX)
+	}
+	if mask&playerFieldPosY != 0 {
+		w.Tag(3, 5).Float32(s.posY)
+	}
+	if s.revision != 0 {
+		w.Tag(1000, 0).Uint64(s.revision)
+	}
+	if mask&playerFieldHp != 0 {
+		w.Tag(4, 0).Int32(s.hp)
+	}
+	if mask&playerFieldSelf != 0 {
+		w.Tag(5, 0).Bool(s.self)
+	}
+	if mask&playerFieldLife != 0 {
+		w.Tag(6, 0).Int32(s.life)
+	}
+	s.mu.Unlock()
+	body := w.Finish()
+	w.Reset(dst)
+	w.Tag(6, 2).Bytes(body)
+	return w.Finish(), mask&playerOwnerOnlyMask == 0
 }
 
 // golem_markDirty records changed fields and tells the registry about the
