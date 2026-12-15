@@ -33,7 +33,7 @@ func NewServer(cfg golem.ServerConfig) (*golem.Server, *Runtime) {
 
 // NewRuntime attaches generated serializers and helpers to srv.
 func NewRuntime(srv *golem.Server) *Runtime {
-	srv.SetRemovalSerializer(MarshalEntityRemoved)
+	srv.SetRemovalAppender(appendEntityRemoved)
 	rt := &Runtime{Server: srv}
 	rt.Commands = NewCommandRouter(srv)
 	rt.Events = NewEventBroadcaster(srv)
@@ -182,6 +182,12 @@ func RegisterOutlawWrapper(fn func(*SyncedOutlaw) golem.Entity) {
 // Pass nil to clear the wrapper and restore the default behavior.
 func RegisterPlayerWrapper(fn func(*SyncedPlayer) golem.Entity) {
 	restorePlayerWrapper = fn
+}
+
+func appendEntityRemoved(dst []byte, entityID int64, revision uint64) []byte {
+	var buf [32]byte
+	msg := EntityRemoved{EntityId: entityID, Revision: revision}
+	return _pb.AppendFramedMessage(dst, _golemEntityTagEntityRemoved, msg.golemAppendMarshal(buf[:0]))
 }
 
 // MarshalEntityRemoved returns a serialized EntityUpdate containing an EntityRemoved payload.

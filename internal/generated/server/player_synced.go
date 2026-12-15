@@ -29,15 +29,15 @@ type SyncedPlayer struct {
 	entityID int64
 	posX     float32
 	posY     float32
-	// Flush state kept in cache line 0 alongside coordinates and tick vars.
+	// golem_posXY packs posX and posY for lock-free 2D Position() reads.
+	golem_posXY _atomic.Uint64
+	// Keep position reads beside the lock and dirty mask.
 	dirty         uint64
 	lastFlushMask uint64
 	revision      uint64
 	hp            int32
 	self          bool
 	life          int32
-	// golem_posXY packs posX and posY for lock-free 2D Position() reads.
-	golem_posXY _atomic.Uint64
 	// golem_dirtyHandle tells the registry about the first change since a
 	// flush (see BindDirtyHandle); nil while the registry polls this entity.
 	golem_dirtyHandle *golem.DirtyHandle
@@ -329,14 +329,15 @@ func (s *SyncedPlayer) golem_appendDeltaLocked(_dst []byte, _mask uint64) []byte
 
 // Golem_AppendFlushUpdate flushes dirty fields directly into dst and returns
 // the extended slice and flushed field mask (0 if nothing changed).
-func (s *SyncedPlayer) Golem_AppendFlushUpdate(_dst []byte) ([]byte, uint64, error) {
+// Only the registry may pass its currently dequeued handle.
+func (s *SyncedPlayer) Golem_AppendFlushUpdate(_dst []byte, _queued *golem.DirtyHandle) ([]byte, uint64, error) {
 	s.mu.Lock()
 	_mask := s.dirty
 	s.lastFlushMask = _mask
 	s.dirty = 0
 	if _mask == 0 {
-		if s.golem_dirtyHandle != nil {
-			s.golem_dirtyHandle.ClearQueued()
+		if _queued != nil && _queued == s.golem_dirtyHandle {
+			_queued.ClearQueued()
 		}
 		s.mu.Unlock()
 		return _dst, 0, nil
@@ -402,7 +403,7 @@ func (s *SyncedPlayer) Golem_AppendDeltaMask(_dst []byte, _mask uint64) ([]byte,
 
 func (s *SyncedPlayer) FlushUpdate() ([]byte, error) {
 	var _buf [128]byte
-	_out, _mask, _err := s.Golem_AppendFlushUpdate(_buf[:0])
+	_out, _mask, _err := s.Golem_AppendFlushUpdate(_buf[:0], nil)
 	if _err != nil || _mask == 0 {
 		return nil, _err
 	}
@@ -440,6 +441,26 @@ func (s *SyncedPlayer) MarshalCompactDeltaMask(mask uint64) ([]byte, error) {
 	w.Uint64(mask)
 	w.Raw(d.Marshal())
 	return w.Finish(), nil
+}
+
+// Golem_AppendFullUpdate appends the requested view to a replication buffer.
+func (s *SyncedPlayer) Golem_AppendFullUpdate(_dst []byte, _public bool) []byte {
+	var _buf [256]byte
+	if _public {
+		s.mu.Lock()
+		st := &PlayerState{
+			EntityId: s.entityID,
+			PosX:     s.posX,
+			PosY:     s.posY,
+			Revision: s.revision,
+			Hp:       s.hp,
+			Life:     s.life,
+		}
+		s.mu.Unlock()
+		return pb.AppendFramedMessage(_dst, _golemEntityTagPlayerState, st.golemAppendMarshal(_buf[:0]))
+	}
+	st := s.FullState()
+	return pb.AppendFramedMessage(_dst, _golemEntityTagPlayerState, st.golemAppendMarshal(_buf[:0]))
 }
 
 func (s *SyncedPlayer) FullUpdate() ([]byte, error) {
