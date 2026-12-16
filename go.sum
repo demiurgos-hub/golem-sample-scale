@@ -3,8 +3,8 @@ github.com/alitto/pond/v2 v2.7.1/go.mod h1:xkjYEgQ05RSpWdfSd1nM3OVv7TBhLdy7rMp3+
 github.com/coder/websocket v1.8.14 h1:9L0p0iKiNOibykf283eHkKUHHrpG7f65OE3BhhO7v9g=
 github.com/coder/websocket v1.8.14/go.mod h1:NX3SzP+inril6yawo5CQXx8+fk145lPDC6pumgx0mVg=
 github.com/creack/pty v1.1.9/go.mod h1:oKZEueFk5CKHvIhNR5MUki03XCEU+Q6VDXinZuGJ33E=
-github.com/demiurgos-hub/golem-engine v0.4.1-0.20261216172657-00b59e85df6a h1:3zoRefcg6AYNejB1SQBgCq50SV2vDPzHQwocLUGpTcE=
-github.com/demiurgos-hub/golem-engine v0.4.1-0.20261216172657-00b59e85df6a/go.mod h1:jqRjAF8VbyhevJ1pJmCKwIGxzNMQUgdRDgmDjSjwMR8=
+github.com/demiurgos-hub/golem-engine v0.4.1-0.20261216174219-15fc2b457e07 h1:law37cn9SjiSwqoCaJSopDAxMeCLaLmhWehbCZg5WUw=
+github.com/demiurgos-hub/golem-engine v0.4.1-0.20261216174219-15fc2b457e07/go.mod h1:jqRjAF8VbyhevJ1pJmCKwIGxzNMQUgdRDgmDjSjwMR8=
 github.com/demiurgos-hub/golem-engine/golem/collision v0.4.1-0.20261215161744-13b3e75471b8 h1:k1eMukwrL79rTBspKTjoQj/IwcqD+3itecqN0K7Rn50=
 github.com/demiurgos-hub/golem-engine/golem/collision v0.4.1-0.20261215161744-13b3e75471b8/go.mod h1:hXRsmSn8GeDFzsPqCEE5meFLruEPLecBKIm5qTgCOrI=
 github.com/demiurgos-hub/golem-engine/golem/collision/cp v0.4.1-0.20261215161744-13b3e75471b8 h1:H0SV85Vf68yj4OHLwftGZxlh+hLioO9yRf4dMyob4Uw=
