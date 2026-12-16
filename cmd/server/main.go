@@ -10,6 +10,7 @@ import (
 	"os"
 	"runtime"
 	"runtime/pprof"
+	"strconv"
 	"time"
 
 	"github.com/demiurgos-hub/golem-engine/golem"
@@ -67,6 +68,13 @@ func main() {
 		http.ServeContent(w, r, "frontier.bin", time.Time{}, bytes.NewReader(m.Tiles))
 	})
 	cfg, opts := host.LocalDevelopment(golem.ServerConfig{Addr: local, TickRate: 60, CellSize: 16 * world.Unit, StateUpdateLane: golem.StateUpdateLaneStream, Transport: golem.TransportWebTransport}, s.HostOptions{Name: "The Wild Frontier", HTTPAddr: local, AssetsDir: "web/dist", API: api})
+	if raw := os.Getenv("FRONTIER_UDP_SOCKETS"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || (n != 1 && n != 2 && n != 4 && n != 8) {
+			log.Fatal("FRONTIER_UDP_SOCKETS must be 1, 2, 4 or 8")
+		}
+		cfg.WebTransportSocketCount = n
+	}
 	_, rt := s.NewServer(cfg)
 	opts.AfterRestore = func(bool) error {
 		g := game.New(rt, m, cfg.TickRate)

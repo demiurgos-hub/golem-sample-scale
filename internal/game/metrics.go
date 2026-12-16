@@ -6,8 +6,11 @@ import (
 	"math"
 	"net/http"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/demiurgos-hub/quic-go"
 )
 
 // Per-interval counters. Deferred counts request-ticks, including repeated
@@ -20,6 +23,9 @@ type Counters struct {
 	ShotTicks, MaxShots                                                    int
 }
 type Sample struct {
+	Sockets                                                               []quic.ServerSocketStats
+	MaxStreamBatchesQueued                                                int
+	Ticks                                                                 int
 	QueuedPlayers, QueuedOutlaws, QueuedDeputies, WebTransport, WebSocket int
 	InboundPackets, AckOnly                                               uint64
 	Counters
@@ -28,11 +34,29 @@ type Sample struct {
 	Sessions, MinSessions, Players, Outlaws, Deputies, Moving, MovingPlayers, Queued, Shots, Pending, Overruns int
 	TickNS                                                                                                     []int64 `json:",omitempty"`
 }
-type Monitor struct{ last atomic.Pointer[Sample] }
+type Monitor struct {
+	last   atomic.Pointer[Sample]
+	mu     sync.Mutex
+	recent [10]*Sample
+	next   int
+}
 
-func (m *Monitor) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
+func (m *Monitor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.Query().Get("recent") == "1" {
+		m.mu.Lock()
+		recent, next := m.recent, m.next
+		m.mu.Unlock()
+		var samples []*Sample
+		for i := range recent {
+			if s := recent[(i+next)%len(recent)]; s != nil {
+				samples = append(samples, s)
+			}
+		}
+		json.NewEncoder(w).Encode(samples)
+		return
+	}
 	json.NewEncoder(w).Encode(m.last.Load())
 }
 func (g *Game) Observe(m *Monitor, output io.Writer) {
@@ -71,6 +95,7 @@ func (g *Game) Observe(m *Monitor, output io.Writer) {
 				s.WebSocket++
 			}
 			snapshot := a.conn.OutboundSnapshot(now)
+			s.MaxStreamBatchesQueued = max(s.MaxStreamBatchesQueued, snapshot.StreamBatchesQueued)
 			s.InboundPackets += snapshot.InboundPackets
 			s.AckOnly += snapshot.InboundAckOnly
 		}
@@ -115,11 +140,16 @@ func (g *Game) Observe(m *Monitor, output io.Writer) {
 				s.Overruns++
 			}
 		}
+		s.Sockets = g.rt.Server.WebTransportSocketStats()
+		s.Ticks = len(ns)
+		s.TickNS = slices.Clone(ns)
 		if output != nil {
-			s.TickNS = ns
 			json.NewEncoder(output).Encode(s)
-			s.TickNS = nil
 		}
+		m.mu.Lock()
+		m.recent[m.next] = &s
+		m.next = (m.next + 1) % len(m.recent)
+		m.mu.Unlock()
 		m.last.Store(&s)
 		start = now
 		ns = ns[:0]
