@@ -67,6 +67,7 @@ func main() {
 		http.ServeContent(w, r, "frontier.bin", time.Time{}, bytes.NewReader(m.Tiles))
 	})
 	cfg, opts := host.LocalDevelopment(golem.ServerConfig{Addr: local, TickRate: 60, CellSize: 16 * world.Unit, StateUpdateLane: golem.StateUpdateLaneStream, Transport: golem.TransportWebTransport}, s.HostOptions{Name: "The Wild Frontier", HTTPAddr: local, AssetsDir: "web/dist", API: api})
+	cfg.WebTransportSocketCount = 1
 	_, rt := s.NewServer(cfg)
 	opts.AfterRestore = func(bool) error {
 		g := game.New(rt, m, cfg.TickRate)
