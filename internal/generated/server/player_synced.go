@@ -423,24 +423,38 @@ func (s *SyncedPlayer) MarshalDeltaMask(mask uint64) ([]byte, error) {
 	return append([]byte(nil), _out...), nil
 }
 
+// Golem_AppendCompactDeltaMask appends current values in compact datagram format.
+func (s *SyncedPlayer) Golem_AppendCompactDeltaMask(_dst []byte, _mask uint64) []byte {
+	if _mask == 0 {
+		return _dst
+	}
+	s.mu.Lock()
+	_dst = pb.AppendInt64(_dst, s.entityID)
+	_dst = pb.AppendUint64(_dst, s.revision)
+	_dst = pb.AppendUint64(_dst, _mask)
+	if _mask&playerFieldPosX != 0 {
+		_dst = pb.AppendFloat32(pb.AppendTag(_dst, 2, 5), s.posX)
+	}
+	if _mask&playerFieldPosY != 0 {
+		_dst = pb.AppendFloat32(pb.AppendTag(_dst, 3, 5), s.posY)
+	}
+	if _mask&playerFieldHp != 0 {
+		_dst = pb.AppendInt32(pb.AppendTag(_dst, 4, 0), s.hp)
+	}
+	if _mask&playerFieldSelf != 0 {
+		_dst = pb.AppendBool(pb.AppendTag(_dst, 5, 0), s.self)
+	}
+	if _mask&playerFieldLife != 0 {
+		_dst = pb.AppendInt32(pb.AppendTag(_dst, 6, 0), s.life)
+	}
+	s.mu.Unlock()
+	return _dst
+}
+
 // MarshalCompactDeltaMask returns a compact datagram record for current values in mask.
 func (s *SyncedPlayer) MarshalCompactDeltaMask(mask uint64) ([]byte, error) {
-	s.mu.Lock()
-	d := s.deltaFromMaskLocked(mask)
-	entityID := s.entityID
-	revision := s.revision
-	s.mu.Unlock()
-	if d == nil {
-		return nil, nil
-	}
-	d.EntityId = 0
-	d.Revision = 0
-	w := &pb.Writer{}
-	w.Int64(entityID)
-	w.Uint64(revision)
-	w.Uint64(mask)
-	w.Raw(d.Marshal())
-	return w.Finish(), nil
+	var _buf [128]byte
+	return append([]byte(nil), s.Golem_AppendCompactDeltaMask(_buf[:0], mask)...), nil
 }
 
 // Golem_AppendFullUpdate appends the requested view to a replication buffer.
