@@ -423,12 +423,34 @@ func (s *SyncedPlayer) MarshalDeltaMask(mask uint64) ([]byte, error) {
 	return append([]byte(nil), _out...), nil
 }
 
+// Golem_AppendCompactFlush captures the dirty mask and compact record under
+// the same lock. Only the registry may pass its currently dequeued handle.
+func (s *SyncedPlayer) Golem_AppendCompactFlush(_dst []byte, _queued *golem.DirtyHandle) ([]byte, uint64) {
+	s.mu.Lock()
+	_mask := s.dirty
+	s.lastFlushMask = _mask
+	s.dirty = 0
+	if _mask != 0 {
+		_dst = s.golem_appendCompactLocked(_dst, _mask)
+	} else if _queued != nil && _queued == s.golem_dirtyHandle {
+		_queued.ClearQueued()
+	}
+	s.mu.Unlock()
+	return _dst, _mask
+}
+
 // Golem_AppendCompactDeltaMask appends current values in compact datagram format.
 func (s *SyncedPlayer) Golem_AppendCompactDeltaMask(_dst []byte, _mask uint64) []byte {
 	if _mask == 0 {
 		return _dst
 	}
 	s.mu.Lock()
+	_dst = s.golem_appendCompactLocked(_dst, _mask)
+	s.mu.Unlock()
+	return _dst
+}
+
+func (s *SyncedPlayer) golem_appendCompactLocked(_dst []byte, _mask uint64) []byte {
 	_dst = pb.AppendInt64(_dst, s.entityID)
 	_dst = pb.AppendUint64(_dst, s.revision)
 	_dst = pb.AppendUint64(_dst, _mask)
@@ -447,7 +469,6 @@ func (s *SyncedPlayer) Golem_AppendCompactDeltaMask(_dst []byte, _mask uint64) [
 	if _mask&playerFieldLife != 0 {
 		_dst = pb.AppendInt32(pb.AppendTag(_dst, 6, 0), s.life)
 	}
-	s.mu.Unlock()
 	return _dst
 }
 
