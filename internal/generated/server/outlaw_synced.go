@@ -390,24 +390,105 @@ func (s *SyncedOutlaw) MarshalDeltaMask(mask uint64) ([]byte, error) {
 	return append([]byte(nil), _out...), nil
 }
 
+// golem_appendCompactDeltaLocked appends a compact datagram record for mask
+// directly into dst without intermediate delta struct or slice allocations.
+// Caller holds s.mu.
+func (s *SyncedOutlaw) golem_appendCompactDeltaLocked(_dst []byte, _mask uint64) []byte {
+	const _max = 62
+	_dst = pb.Grow(_dst, _max)
+	_start := len(_dst)
+	_b := _dst[:_start+_max]
+	_ = _b[_start+_max-1]
+	_p := pb.PutInt64(_b, _start, s.entityID)
+	_p = pb.PutUint64(_b, _p, s.revision)
+	_p = pb.PutUint64(_b, _p, _mask)
+	if _mask&outlawFieldPosX != 0 {
+		_b[_p] = 0x15
+		_p = pb.PutFloat32(_b, _p+1, s.posX)
+	}
+	if _mask&outlawFieldPosY != 0 {
+		_b[_p] = 0x1d
+		_p = pb.PutFloat32(_b, _p+1, s.posY)
+	}
+	if _mask&outlawFieldHp != 0 {
+		_b[_p] = 0x20
+		_p = pb.PutInt32(_b, _p+1, s.hp)
+	}
+	if _mask&outlawFieldLife != 0 {
+		_b[_p] = 0x28
+		_p = pb.PutInt32(_b, _p+1, s.life)
+	}
+	_dst = _b[:_p]
+	return _dst
+}
+
+// Golem_AppendCompactFlushUpdate flushes dirty fields directly into dst as a
+// compact datagram record and returns the extended slice and flushed mask
+// (0 if nothing changed). Only the registry may pass its dequeued handle.
+func (s *SyncedOutlaw) Golem_AppendCompactFlushUpdate(_dst []byte, _queued *golem.DirtyHandle) ([]byte, uint64, error) {
+	s.mu.Lock()
+	_mask := s.dirty
+	s.lastFlushMask = _mask
+	s.dirty = 0
+	if _mask == 0 {
+		if _queued != nil && _queued == s.golem_dirtyHandle {
+			_queued.ClearQueued()
+		}
+		s.mu.Unlock()
+		return _dst, 0, nil
+	}
+	const _max = 62
+	_dst = pb.Grow(_dst, _max)
+	_start := len(_dst)
+	_b := _dst[:_start+_max]
+	_ = _b[_start+_max-1]
+	_p := pb.PutInt64(_b, _start, s.entityID)
+	_p = pb.PutUint64(_b, _p, s.revision)
+	_p = pb.PutUint64(_b, _p, _mask)
+	if _mask&outlawFieldPosX != 0 {
+		_b[_p] = 0x15
+		_p = pb.PutFloat32(_b, _p+1, s.posX)
+	}
+	if _mask&outlawFieldPosY != 0 {
+		_b[_p] = 0x1d
+		_p = pb.PutFloat32(_b, _p+1, s.posY)
+	}
+	if _mask&outlawFieldHp != 0 {
+		_b[_p] = 0x20
+		_p = pb.PutInt32(_b, _p+1, s.hp)
+	}
+	if _mask&outlawFieldLife != 0 {
+		_b[_p] = 0x28
+		_p = pb.PutInt32(_b, _p+1, s.life)
+	}
+	_dst = _b[:_p]
+	s.mu.Unlock()
+	return _dst, _mask, nil
+}
+
+// Golem_AppendCompactDeltaMask appends a compact datagram record for the
+// current values selected by mask directly into dst.
+func (s *SyncedOutlaw) Golem_AppendCompactDeltaMask(_dst []byte, _mask uint64) ([]byte, error) {
+	if _mask == 0 {
+		return _dst, nil
+	}
+	s.mu.Lock()
+	_dst = s.golem_appendCompactDeltaLocked(_dst, _mask)
+	s.mu.Unlock()
+	return _dst, nil
+}
+
 // MarshalCompactDeltaMask returns a compact datagram record for current values in mask.
 func (s *SyncedOutlaw) MarshalCompactDeltaMask(mask uint64) ([]byte, error) {
-	s.mu.Lock()
-	d := s.deltaFromMaskLocked(mask)
-	entityID := s.entityID
-	revision := s.revision
-	s.mu.Unlock()
-	if d == nil {
+	if mask == 0 {
 		return nil, nil
 	}
-	d.EntityId = 0
-	d.Revision = 0
-	w := &pb.Writer{}
-	w.Int64(entityID)
-	w.Uint64(revision)
-	w.Uint64(mask)
-	w.Raw(d.Marshal())
-	return w.Finish(), nil
+	var _buf [128]byte
+	_out, _err := s.Golem_AppendCompactDeltaMask(_buf[:0], mask)
+	if _err != nil || len(_out) == 0 {
+		return nil, _err
+	}
+	return append([]byte(nil), _out...), nil
 }
 
 // Golem_AppendFullUpdate appends the requested view to a replication buffer.

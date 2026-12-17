@@ -5,7 +5,7 @@ go 1.26.0
 tool github.com/demiurgos-hub/golem-engine/cmd/golem-bake
 
 require (
-	github.com/demiurgos-hub/golem-engine v0.4.1-0.20261216082158-3b14c8bc81ab
+	github.com/demiurgos-hub/golem-engine v0.4.1-0.20261217113114-5f740638bb00
 	github.com/demiurgos-hub/golem-engine/golem/collision v0.4.1-0.20261215161744-13b3e75471b8
 	github.com/demiurgos-hub/golem-engine/golem/collision/cp v0.4.1-0.20261215161744-13b3e75471b8
 	github.com/demiurgos-hub/golem-engine/golem/nav v0.4.1-0.20261215161744-13b3e75471b8
@@ -17,7 +17,7 @@ require (
 	github.com/coder/websocket v1.8.14 // indirect
 	github.com/demiurgos-hub/golem-engine/golem/geometry v0.1.1-0.20261215161744-13b3e75471b8 // indirect
 	github.com/demiurgos-hub/golem-engine/golem/physics3d v0.1.1-0.20261215161744-13b3e75471b8 // indirect
-	github.com/demiurgos-hub/quic-go v0.66.0-golem.1 // indirect
+	github.com/demiurgos-hub/quic-go v0.66.0-golem.1.0.20261216170320-993c8be1acf8 // indirect
 	github.com/demiurgos-hub/webtransport-go v0.14.0-golem.1 // indirect
 	github.com/dunglas/httpsfv v1.1.1 // indirect
 	github.com/jakecoffman/cp/v2 v2.4.0 // indirect
