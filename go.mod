@@ -10,7 +10,7 @@ require (
 	github.com/demiurgos-hub/golem-engine/golem/collision/cp v0.4.1-0.20261215161744-13b3e75471b8
 	github.com/demiurgos-hub/golem-engine/golem/nav v0.4.1-0.20261215161744-13b3e75471b8
 	github.com/demiurgos-hub/golem-engine/golem/nav/kelindar v0.4.1-0.20261215161744-13b3e75471b8
-	github.com/demiurgos-hub/quic-go v0.66.0-golem.1.0.20261217151038-2a6e69c23593
+	github.com/demiurgos-hub/quic-go v0.66.0-golem.1.0.20261217154724-a8a833e024d3
 )
 
 require (
