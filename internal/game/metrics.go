@@ -9,8 +9,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/demiurgos-hub/quic-go"
 )
 
 // Per-interval counters. Deferred counts request-ticks, including repeated
@@ -23,7 +21,6 @@ type Counters struct {
 	ShotTicks, MaxShots                                                    int
 }
 type Sample struct {
-	Sockets                                                               []quic.ServerSocketStats
 	MaxStreamBatchesQueued                                                int
 	Ticks                                                                 int
 	QueuedPlayers, QueuedOutlaws, QueuedDeputies, WebTransport, WebSocket int
@@ -140,7 +137,6 @@ func (g *Game) Observe(m *Monitor, output io.Writer) {
 				s.Overruns++
 			}
 		}
-		s.Sockets = g.rt.Server.WebTransportSocketStats()
 		s.Ticks = len(ns)
 		s.TickNS = slices.Clone(ns)
 		if output != nil {

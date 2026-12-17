@@ -14,16 +14,7 @@ type ImpactEvent struct {
 
 // Marshal encodes the payload to protobuf wire format.
 func (m *ImpactEvent) Marshal() []byte {
-	var _buf [64]byte
-	_out := m.golemAppendMarshal(_buf[:0])
-	if len(_out) == 0 {
-		return nil
-	}
-	return append([]byte(nil), _out...)
-}
-
-func (m *ImpactEvent) golemAppendMarshal(dst []byte) []byte {
-	w := pb.NewWriter(dst)
+	w := &pb.Writer{}
 	if m.Amount != 0 {
 		w.Tag(1, 0).Int32(m.Amount)
 	}
@@ -61,16 +52,7 @@ type NoticeEvent struct {
 
 // Marshal encodes the payload to protobuf wire format.
 func (m *NoticeEvent) Marshal() []byte {
-	var _buf [64]byte
-	_out := m.golemAppendMarshal(_buf[:0])
-	if len(_out) == 0 {
-		return nil
-	}
-	return append([]byte(nil), _out...)
-}
-
-func (m *NoticeEvent) golemAppendMarshal(dst []byte) []byte {
-	w := pb.NewWriter(dst)
+	w := &pb.Writer{}
 	if m.Message != "" {
 		w.Tag(1, 2).String(m.Message)
 	}
@@ -108,16 +90,7 @@ type ShotLaunchedEvent struct {
 
 // Marshal encodes the payload to protobuf wire format.
 func (m *ShotLaunchedEvent) Marshal() []byte {
-	var _buf [64]byte
-	_out := m.golemAppendMarshal(_buf[:0])
-	if len(_out) == 0 {
-		return nil
-	}
-	return append([]byte(nil), _out...)
-}
-
-func (m *ShotLaunchedEvent) golemAppendMarshal(dst []byte) []byte {
-	w := pb.NewWriter(dst)
+	w := &pb.Writer{}
 	if m.ShotId != 0 {
 		w.Tag(1, 0).Int64(m.ShotId)
 	}
@@ -177,16 +150,7 @@ type ShotStoppedEvent struct {
 
 // Marshal encodes the payload to protobuf wire format.
 func (m *ShotStoppedEvent) Marshal() []byte {
-	var _buf [64]byte
-	_out := m.golemAppendMarshal(_buf[:0])
-	if len(_out) == 0 {
-		return nil
-	}
-	return append([]byte(nil), _out...)
-}
-
-func (m *ShotStoppedEvent) golemAppendMarshal(dst []byte) []byte {
-	w := pb.NewWriter(dst)
+	w := &pb.Writer{}
 	if m.ShotId != 0 {
 		w.Tag(1, 0).Int64(m.ShotId)
 	}
@@ -244,36 +208,20 @@ type ServerEvent_ShotStoppedEvent struct{ ShotStoppedEvent *ShotStoppedEvent }
 
 func (*ServerEvent_ShotStoppedEvent) isServerEventPayload() {}
 
-const (
-	_golemEventTagImpactEvent       = 1
-	_golemEventTagNoticeEvent       = 2
-	_golemEventTagShotLaunchedEvent = 3
-	_golemEventTagShotStoppedEvent  = 4
-)
-
 // Marshal encodes the envelope to protobuf wire format.
 func (m *ServerEvent) Marshal() []byte {
-	var _buf [128]byte
-	var _inner []byte
-	var _tag int
+	w := &pb.Writer{}
 	switch p := m.Payload.(type) {
 	case *ServerEvent_ImpactEvent:
-		_tag = 1
-		_inner = p.ImpactEvent.golemAppendMarshal(_buf[:0])
+		w.Tag(1, 2).Bytes(p.ImpactEvent.Marshal())
 	case *ServerEvent_NoticeEvent:
-		_tag = 2
-		_inner = p.NoticeEvent.golemAppendMarshal(_buf[:0])
+		w.Tag(2, 2).Bytes(p.NoticeEvent.Marshal())
 	case *ServerEvent_ShotLaunchedEvent:
-		_tag = 3
-		_inner = p.ShotLaunchedEvent.golemAppendMarshal(_buf[:0])
+		w.Tag(3, 2).Bytes(p.ShotLaunchedEvent.Marshal())
 	case *ServerEvent_ShotStoppedEvent:
-		_tag = 4
-		_inner = p.ShotStoppedEvent.golemAppendMarshal(_buf[:0])
-	default:
-		return nil
+		w.Tag(4, 2).Bytes(p.ShotStoppedEvent.Marshal())
 	}
-	_out := make([]byte, 0, pb.SizeUvarint(uint64(_tag<<3|2))+pb.SizeUvarint(uint64(len(_inner)))+len(_inner))
-	return pb.AppendFramedMessage(_out, _tag, _inner)
+	return w.Finish()
 }
 
 // Unmarshal decodes the envelope from protobuf wire format.
