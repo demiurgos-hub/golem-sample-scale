@@ -1,14 +1,21 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { setTimeout as wait } from "node:timers/promises";
 import assert from "node:assert/strict";
 const addr = "127.0.0.1:8127";
 const url = "http://" + addr;
 const exe = (n) => "bin/" + n + (process.platform === "win32" ? ".exe" : "");
+const noTarget = spawnSync(exe("bots"), ["-count", "1"], {
+  encoding: "utf8",
+  timeout: 5000,
+  windowsHide: true,
+});
+assert.equal(noTarget.status, 1);
+assert.match(noTarget.stderr, /-server/);
 const server = spawn(exe("server"), ["-profile", "smoke"], {
   stdio: "inherit",
   windowsHide: true,
-  env: { ...process.env, GOLEM_ADDR: addr, GOLEM_HTTP_ADDR: addr },
+  env: { ...process.env, GOLEM_HTTP_ADDR: addr },
 });
 try {
   for (let i = 0; i < 80; i++) {
@@ -22,7 +29,11 @@ try {
       break;
     await wait(100);
   }
-  for (const transport of ["websocket", "auto"]) {
+  const config = await (await fetch(url + "/api/realtime-config")).json();
+  assert.equal(config.transport, "websocket");
+  assert.equal(config.url, "ws://" + addr + "/api/ws");
+  assert.ok(!config.fallback);
+  for (const transport of [null, "websocket", "auto"]) {
     const proc = spawn(
       exe("bots"),
       [
@@ -36,8 +47,7 @@ try {
         "1s",
         "-duration",
         "3s",
-        "-transport",
-        transport,
+        ...(transport ? ["-transport", transport] : []),
       ],
       { windowsHide: true, stdio: ["ignore", "pipe", "inherit"] },
     );
@@ -48,8 +58,8 @@ try {
     const stats = JSON.parse(out.trim().split("\n").at(-1));
     assert.equal(stats.Active, 4);
     assert.equal(stats.Disconnects, 0);
-    if (transport === "websocket") assert.equal(stats.WebSocket, 4);
-    assert.equal(stats.WebSocket + stats.WebTransport, 4);
+    assert.equal(stats.WebSocket, 4);
+    assert.equal(stats.WebTransport, 0);
     assert.ok(stats.Tiles > 1);
     console.log(stats);
   }

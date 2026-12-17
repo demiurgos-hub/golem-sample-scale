@@ -24,14 +24,14 @@ import (
 )
 
 var (
-	server    = flag.String("server", "http://127.0.0.1:8115", "owned server HTTP origin")
+	server    = flag.String("server", "", "HTTP(S) origin of your game server (required)")
 	count     = flag.Int("count", 500, "simultaneous clients")
 	seed      = flag.Int64("seed", 42, "behaviour seed")
 	ramp      = flag.Duration("ramp", 30*time.Second, "arrival interval")
 	warm      = flag.Duration("warmup", 30*time.Second, "settling time after ramp")
 	duration  = flag.Duration("duration", 3*time.Minute, "measured time after warm-up (0 runs until interrupted)")
 	timeout   = flag.Duration("timeout", 12*time.Second, "connection and assignment timeout")
-	transport = flag.String("transport", "auto", "auto, websocket or webtransport")
+	transport = flag.String("transport", "websocket", "auto, websocket or webtransport")
 	retries   = flag.Int("retries", 3, "retry limit per client")
 )
 
@@ -203,6 +203,9 @@ func run(ctx context.Context, m *terrain, s *slot, i int) {
 }
 func main() {
 	flag.Parse()
+	if strings.TrimSpace(*server) == "" {
+		log.Fatal("pass -server with the HTTP(S) origin of your game server. Run load tests from a separate machine")
+	}
 	if *count <= 0 || *duration < 0 || *ramp < 0 || *warm < 0 || *timeout <= 0 || *retries < 0 || !slices.Contains([]string{"auto", "websocket", "webtransport"}, *transport) {
 		log.Fatal("invalid options")
 	}

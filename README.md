@@ -19,7 +19,7 @@ npm ci
 npm run demo
 ```
 
-The demo builds the TypeScript client and starts the Go server. Open [http://127.0.0.1:8115](http://127.0.0.1:8115/) to join. The connection indicator shows whether you're using WebTransport or the WebSocket fallback. Stop the server with Ctrl+C.
+The demo builds the TypeScript client and starts the Go server. Open [http://127.0.0.1:8115](http://127.0.0.1:8115/) to join. The connection indicator shows **WebSocket**. The browser and bots use stream state updates over `/api/ws` on the same HTTP listener that serves the game. Stop the server with Ctrl+C.
 
 Find the **turquoise scarf and white ring**. Deputies wear gold stars, and outlaws wear dark bandanas. Follow a patrol along the road and hold **F** when an outlaw comes into view. If you're defeated, you'll return to town after two seconds.
 
@@ -47,30 +47,56 @@ To try this without NPCs, stop the demo and run `go run ./cmd/server -profile em
 
 ## Add bot players
 
-With the default demo running, open a second terminal in the project directory. Start with ten players on your local server.
+**Run the server and bots on separate machines.** Otherwise the bots compete with the server for CPU and memory, and loopback traffic bypasses the network. Use the same revision of the sample on both machines.
+
+### Machine 1 — game server
+
+Stop the local demo if it's running. On a trusted LAN, replace `192.168.1.40` throughout with the server's LAN address. Allow TCP port 8115 from the bot machine. Run `npm ci` once from the repository root, then start the server with the commands for your shell.
+
+**Bash**
 
 ```sh
-go run ./cmd/bots -count 10 -ramp 2s -warmup 2s -duration 15s
+export GOLEM_HTTP_ADDR=192.168.1.40:8115
+export GOLEM_PUBLIC_URL=ws://192.168.1.40:8115/api/ws
+npm run demo
 ```
 
-Use `-duration 0` to keep the bots running until you press **Ctrl+C**. The default measurement period is three minutes after ramp-up and warm-up. The retry limit still applies to each bot.
+**PowerShell**
 
-Each [bot](cmd/bots/) spawns and respawns on a random walkable tile outside the towns. Browser players still start and respawn in town. Each bot connects as a separate Go client, receives its own nearby entities, and sends the same input commands as a browser player. Compare the local counts in **Inside Golem** with the server-wide counts at [/api/pulse](http://127.0.0.1:8115/api/pulse).
+```powershell
+$env:GOLEM_HTTP_ADDR = '192.168.1.40:8115'
+$env:GOLEM_PUBLIC_URL = 'ws://192.168.1.40:8115/api/ws'
+npm run demo
+```
+
+### Machine 2 — bot clients
+
+Install Go 1.26+ and clone the same repository. From its root, start ten bots. Pass the server's HTTP origin to `-server`. Each bot discovers the WebSocket endpoint through `/api/realtime-config`.
+
+```sh
+go run ./cmd/bots -server http://192.168.1.40:8115 -count 10 -ramp 2s -warmup 2s -duration 15s
+```
+
+Check the last line for `"Active":10`, `"WebSocket":10` and `"WebTransport":0`. Use `-duration 0` to keep the bots running until you press **Ctrl+C**. The retry limit still applies to each bot.
+
+Each [bot](cmd/bots/) spawns and respawns on a random walkable tile outside the towns. Browser players still start and respawn in town. Each bot connects as a separate Go client, receives its own nearby entities, and sends the same input commands as a browser player. Open `http://192.168.1.40:8115/` on the second machine to compare the counts in **Inside Golem** with the server-wide counts at `/api/pulse`.
 
 For a larger run, the following command connects 500 clients over 30 seconds, allows 30 seconds for warm-up, then measures for three minutes.
 
 ```sh
-go run ./cmd/bots -server http://127.0.0.1:8115 -count 500 -ramp 30s -warmup 30s -duration 3m -seed 42 -transport auto
+go run ./cmd/bots -server http://192.168.1.40:8115 -count 500 -ramp 30s -warmup 30s -duration 3m -seed 42 -transport websocket
 ```
 
 The server targets **60 ticks per second**. Use the [native Linux benchmark guide](docs/benchmark.md) to measure tick times, active connections, disconnects, and resource use on your hardware. The guide includes a browser alongside the bots and saves results under the ignored `runs/` directory.
 
 <details>
-<summary>Connecting bots from another machine</summary>
+<summary>HTTPS hosting and WebTransport diagnostics</summary>
 
-Use a server you control and the same map version on both machines. Set `GOLEM_ADDR` for UDP and `GOLEM_HTTP_ADDR` for TCP. Configure a trusted certificate with `GOLEM_TLS_CERT_FILE` and `GOLEM_TLS_KEY_FILE`. Set `GOLEM_PUBLIC_URL` to the HTTPS endpoint ending in `/wt` and `GOLEM_WS_FALLBACK_URL` to the WSS endpoint ending in `/api/ws`.
+For a server you control outside the LAN, set `GOLEM_HTTP_ADDR` for TCP. Leave `GOLEM_ADDR` and `GOLEM_WS_FALLBACK_URL` unset. Configure a trusted certificate with `GOLEM_TLS_CERT_FILE` and `GOLEM_TLS_KEY_FILE`. Set `GOLEM_PUBLIC_URL` to the public WebSocket endpoint, for example `wss://game.example.com/api/ws`. Run the bots on the second machine with `-server https://game.example.com`.
 
-Pass the server's HTTP(S) origin to `-server`. Use `-transport websocket` or `-transport webtransport` to require one transport. Set `-timeout` and `-retries` to bound connection attempts. The Inspector integration accepts `GOLEM_INSPECTOR_HUB_URL`, `GOLEM_INSPECTOR_TOKEN`, and `GOLEM_INSPECTOR_TARGET_ID`.
+Bots default to `-transport websocket`. Set `-timeout` and `-retries` to bound connection attempts. The Inspector integration accepts `GOLEM_INSPECTOR_HUB_URL`, `GOLEM_INSPECTOR_TOKEN`, and `GOLEM_INSPECTOR_TARGET_ID`.
+
+For a WebTransport comparison, keep the trusted certificate, set `GOLEM_ADDR` for UDP, `GOLEM_PUBLIC_URL` to `https://game.example.com/wt` and `GOLEM_WS_FALLBACK_URL` to `wss://game.example.com/api/ws`. After building the client, run `go run ./cmd/server -transport webtransport` on the server. On the second machine, open `https://game.example.com/?transport=webtransport` and pass `-transport webtransport` to the bots. Use `auto` on either client to try the advertised primary and fallback in order. With no override, both clients still choose WebSocket.
 
 </details>
 

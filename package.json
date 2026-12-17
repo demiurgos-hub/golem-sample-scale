@@ -15,8 +15,8 @@
   "dependencies": {
     "@fontsource/ibm-plex-mono": "5.3.2",
     "@fontsource/rye": "5.3.1",
-    "golem-engine": "0.4.0",
-    "golem-phaser": "0.4.0",
+    "golem-engine": "0.4.1",
+    "golem-phaser": "0.4.1",
     "phaser": "4.3.0"
   },
   "devDependencies": {

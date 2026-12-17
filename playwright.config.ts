@@ -14,7 +14,7 @@ export default defineConfig({
     return {
       command: "go run ./cmd/server -profile " + profile,
       url: "http://" + addr + "/api/realtime-config",
-      env: { GOLEM_ADDR: addr, GOLEM_HTTP_ADDR: addr, GOWORK: "off" },
+      env: { GOLEM_HTTP_ADDR: addr, GOWORK: "off" },
       timeout: 60000,
     };
   }),

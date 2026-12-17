@@ -312,10 +312,20 @@ async function start() {
           start: true,
           data: {
             createClient,
-            connectionOptions: async () =>
-              connectPlanFromRealtimeConfig(
+            connectionOptions: async () => {
+              const plan = connectPlanFromRealtimeConfig(
                 await fetchRealtimeConfig("/api/realtime-config"),
-              ),
+              );
+              const transport =
+                new URLSearchParams(location.search).get("transport") ??
+                "websocket";
+              if (transport === "auto") return plan;
+              const endpoint = plan.candidates.find(
+                (candidate) => candidate.transport === transport,
+              );
+              if (!endpoint) throw Error("Transport unavailable: " + transport);
+              return { candidates: [endpoint] };
+            },
             maxReconnectAttempts: 5,
             reconnectBaseDelay: 500,
           },

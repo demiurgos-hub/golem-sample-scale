@@ -1,5 +1,5 @@
 // Aggregate only complete server intervals wholly inside the bot clock
-// window. Run on the same host, or synchronize clocks before comparing.
+// window. Synchronize both machines' clocks before the run.
 import { readFileSync, writeFileSync, existsSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import os from "node:os";
@@ -42,7 +42,11 @@ if ("QueuedPlayers" in server[0]) {
 const browser = read("-browser").filter(
   (r) => r.time >= start && r.time <= end,
 );
-const costs = read("-cost").filter((r) => r.Time >= start && r.Time <= end);
+const costs = [
+  ...read("-server-cost"),
+  ...read("-bots-cost"),
+  ...read("-cost"),
+].filter((r) => r.Time >= start && r.Time <= end);
 const elapsed = (server.at(-1).End - server[0].Start) / 1000;
 const ns = server.flatMap((s) => s.TickNS);
 const round = (x) => Math.round(x * 1000) / 1000;
@@ -214,7 +218,9 @@ if (process.argv.includes("--identify")) {
   report.sha256 = {
     source: source.digest("hex"),
     server: digest("bin/server" + extension),
-    bots: digest("bin/bots" + extension),
+    bots: existsSync(runFile("-bots.sha256"))
+      ? readFileSync(runFile("-bots.sha256"), "utf8").trim()
+      : null,
     lock: digest("package-lock.json"),
     go: digest("go.sum"),
   };

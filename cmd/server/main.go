@@ -21,6 +21,7 @@ import (
 
 func main() {
 	const local = "127.0.0.1:8115"
+	transport := flag.String("transport", "websocket", "websocket or webtransport")
 	profile := flag.String("profile", "full", "full, smoke, nearby or empty (browser integration tests)")
 	metrics := flag.String("metrics", "", "optional server JSONL output")
 	cpu := flag.String("cpu", "", "optional first 100 seconds CPU profile path")
@@ -66,7 +67,24 @@ func main() {
 		w.Header().Set("ETag", `"`+m.Hash+`"`)
 		http.ServeContent(w, r, "frontier.bin", time.Time{}, bytes.NewReader(m.Tiles))
 	})
-	cfg, opts := host.LocalDevelopment(golem.ServerConfig{Addr: local, TickRate: 60, CellSize: 16 * world.Unit, StateUpdateLane: golem.StateUpdateLaneStream, Transport: golem.TransportWebTransport}, s.HostOptions{Name: "The Wild Frontier", HTTPAddr: local, AssetsDir: "web/dist", API: api})
+	cfg := golem.ServerConfig{
+		TickRate: 60, CellSize: 16 * world.Unit, StateUpdateLane: golem.StateUpdateLaneStream,
+		Transport: golem.TransportWebSocket,
+	}
+	switch *transport {
+	case "websocket":
+	case "webtransport":
+		cfg.Transport, cfg.Addr = golem.TransportWebTransport, local
+	default:
+		log.Fatal("expected -transport websocket or webtransport")
+	}
+	cfg, opts := host.LocalDevelopment(cfg, s.HostOptions{
+		Name: "The Wild Frontier", HTTPAddr: local, AssetsDir: "web/dist", API: api,
+	})
+	if cfg.Transport == golem.TransportWebSocket {
+		// Serve /api/ws on the HTTP listener even when GOLEM_ADDR is inherited.
+		cfg.Addr = ""
+	}
 	_, rt := s.NewServer(cfg)
 	opts.AfterRestore = func(bool) error {
 		g := game.New(rt, m, cfg.TickRate)
@@ -89,8 +107,8 @@ func main() {
 		scheme = "https"
 	}
 	log.Printf("The Wild Frontier | %s | %d outlaws, %d deputies | %d Hz | %d CPUs | map %s", *profile, outlaws, deputies, cfg.TickRate, runtime.GOMAXPROCS(0), m.Hash)
-	log.Printf("Play %s://%s", scheme, addr)
-	log.Printf("Add clients separately: go run ./cmd/bots -server %s://%s -count 500 -ramp 30s -warmup 30s -duration 3m -seed 42 -transport auto", scheme, addr)
+	log.Printf("Play %s://%s/?transport=%s", scheme, addr, *transport)
+	log.Print("For load tests, run the bots on a separate machine. See 'Add bot players' in README.md for network setup.")
 	if err := rt.Host(context.Background(), opts); err != nil {
 		log.Fatal(err)
 	}

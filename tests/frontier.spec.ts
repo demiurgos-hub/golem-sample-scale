@@ -20,6 +20,9 @@ const url = (port: number) => "http://127.0.0.1:" + port + "/?probe";
 async function join(page: Page, port: number) {
   await page.goto(url(port));
   await page.waitForFunction(() => window.probe?.local());
+  expect(await page.evaluate(() => window.probe.client.connectedTransport)).toBe(
+    "websocket",
+  );
   return page.evaluate(() => window.probe.local().entityId);
 }
 function x(page: Page) {
