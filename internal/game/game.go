@@ -1,5 +1,5 @@
-// Package game runs exclusively on Golem's tick thread, including all
-// lifecycle callbacks and generated command handlers.
+// Package game runs one simulation per Golem Worker. Mutable gameplay state
+// belongs to its Worker's tick, including generated command handlers.
 package game
 
 import (
@@ -7,6 +7,7 @@ import (
 	"math"
 	"math/rand"
 	"net/http"
+	"time"
 
 	"github.com/demiurgos-hub/golem-engine/golem"
 	"github.com/demiurgos-hub/golem-engine/golem/collision"
@@ -61,6 +62,7 @@ var delay = [...]float64{0, 2, 10, 5}
 // needs this common set of operations on players and NPCs.
 type actorEntity interface {
 	golem.Entity
+	SetEntityID(int64)
 	SetPosition(float32, float32)
 	Hp() int32
 	SetHp(int32)
@@ -77,6 +79,8 @@ type actor struct {
 	seq                              int32
 	received                         int
 	ready                            [4]int
+	crossing                         time.Time
+	remote                           bool
 	brain
 }
 type Game struct {
@@ -92,6 +96,7 @@ type Game struct {
 	shots           []shot
 	nextShotID      int64
 	stats           Counters
+	region          *region
 }
 
 const slack = .5
@@ -104,9 +109,11 @@ func New(rt *s.Runtime, m *world.Map, hz int) *Game {
 	srv := rt.Server
 	srv.SetNavBackend(g.nav)
 
-	srv.OnUpgrade(func(r *http.Request) (any, error) {
-		return r.URL.Query().Get("client"), nil
-	})
+	if !srv.Partitioned() {
+		srv.OnUpgrade(func(r *http.Request) (any, error) {
+			return r.URL.Query().Get("client"), nil
+		})
+	}
 	srv.OnConnect(g.connect)
 	srv.OnDisconnect(func(session *golem.Session) { g.leave(session.ID) })
 	rt.Commands.OnInput(g.input)
@@ -147,6 +154,11 @@ func (a *actor) Kind() int32 {
 func (g *Game) register(a *actor) {
 	id := a.EntityID()
 	g.actors[id] = a
+	g.addShape(a)
+}
+
+func (g *Game) addShape(a *actor) {
+	id := a.EntityID()
 	// Use the Golem cp backend in query-only mode. There are no body
 	// contacts to resolve. Its spatial queries reindex dirty shapes before
 	// searching, independent of the later Golem collision phase.
@@ -155,7 +167,11 @@ func (g *Game) register(a *actor) {
 	a.indexed = a.pos
 }
 func (g *Game) connect(session *golem.Session) {
-	a := makeActor(g.spawn(session, V{}), Player)
+	p, assigned := session.Data.(botSpawn)
+	if !assigned {
+		p.pos = g.spawn(session, V{})
+	}
+	a := makeActor(p.pos, Player)
 	a.session = session.ID
 	a.conn = session
 	if err := g.rt.Server.SpawnAvatar(session, a.actorEntity, golem.AvatarOptions{FOIRadius: Sight * U, FOIMargin: Margin * U}); err != nil {
@@ -165,23 +181,37 @@ func (g *Game) connect(session *golem.Session) {
 	}
 	g.register(a)
 	g.players[session.ID] = a
+	if g.region != nil {
+		g.region.mesh.players.Add(1)
+		g.region.slots[Player]++
+	}
 }
 func (g *Game) leave(id int64) {
 	if a := g.players[id]; a != nil {
 		delete(g.actors, a.EntityID())
 		delete(g.players, id)
 		g.index.Remove(a.EntityID())
+		if g.region != nil {
+			g.region.mesh.players.Add(-1)
+			g.region.slots[Player]--
+		}
 		a.dir = V{}
 	}
 }
 
+func randomSpawn(m *world.Map, r *rand.Rand) V {
+	for {
+		p := world.Center(r.Intn(world.Size), r.Intn(world.Size))
+		if m.Fits(p, Radius) && !m.InTown(p) {
+			return p
+		}
+	}
+}
+
 func (g *Game) spawn(session *golem.Session, from V) V {
-	if session != nil && session.Data == BotClient {
-		for {
-			p := world.Center(g.rng.Intn(world.Size), g.rng.Intn(world.Size))
-			if g.Fits(p, Radius) && !g.InTown(p) {
-				return p
-			}
+	if session != nil {
+		if _, bot := session.Data.(botSpawn); bot || session.Data == BotClient {
+			return randomSpawn(g.Map, g.rng)
 		}
 	}
 
@@ -201,7 +231,7 @@ func (g *Game) spawn(session *golem.Session, from V) V {
 			}
 			enemy, guard := false, false
 			for _, id := range g.index.OverlapCircle(p.X*U, p.Y*U, 14*U, ^uint32(0)) {
-				a := g.actors[id]
+				a := g.visible(id)
 				if a == nil || a.Hp() == 0 {
 					continue
 				}
@@ -339,4 +369,7 @@ func (g *Game) step() {
 		}
 	}
 	g.fly()
+	if g.region != nil {
+		g.publishBorder()
+	}
 }
