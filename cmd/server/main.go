@@ -14,6 +14,7 @@ import (
 
 	"github.com/demiurgos-hub/golem-engine/golem"
 	"github.com/demiurgos-hub/golem-engine/golem/host"
+	"github.com/demiurgos-hub/golem-engine/golem/inspector"
 	"golem-sample-scale/internal/game"
 	s "golem-sample-scale/internal/generated/server"
 	"golem-sample-scale/internal/world"
@@ -24,6 +25,7 @@ func main() {
 	transport := flag.String("transport", "websocket", "websocket or webtransport")
 	profile := flag.String("profile", "full", "full, smoke, nearby or empty (browser integration tests)")
 	metrics := flag.String("metrics", "", "optional server JSONL output")
+	benchmark := flag.Bool("benchmark", true, "run without snapshots or Inspector for Worker comparisons")
 	cpu := flag.String("cpu", "", "optional first 100 seconds CPU profile path")
 	flag.Parse()
 	outlaws, deputies := 3000, 200
@@ -84,6 +86,23 @@ func main() {
 	if cfg.Transport == golem.TransportWebSocket {
 		// Serve /api/ws on the HTTP listener even when GOLEM_ADDR is inherited.
 		cfg.Addr = ""
+		if ws := os.Getenv(golem.EnvWebSocketFallbackURL); ws != "" {
+			// Deploy advertises this endpoint as a fallback. It is our primary.
+			if err := os.Setenv(golem.EnvPublicURL, ws); err != nil {
+				log.Fatal(err)
+			}
+			if err := os.Unsetenv(golem.EnvWebSocketFallbackURL); err != nil {
+				log.Fatal(err)
+			}
+		}
+	}
+	if *benchmark {
+		for _, key := range []string{host.EnvSnapshotDir, inspector.EnvHubURL} {
+			if err := os.Unsetenv(key); err != nil {
+				log.Fatal(err)
+			}
+		}
+		log.Print("Benchmark mode disables snapshots and Inspector for this process")
 	}
 	_, rt := s.NewServer(cfg)
 	opts.AfterRestore = func(bool) error {
