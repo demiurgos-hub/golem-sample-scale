@@ -28,6 +28,7 @@ func main() {
 	profile := flag.String("profile", "full", "full, smoke, nearby or empty (browser integration tests)")
 	metrics := flag.String("metrics", "", "optional server JSONL output")
 	benchmark := flag.Bool("benchmark", true, "run without snapshots or Inspector for Worker comparisons")
+	workers := flag.Int("workers", 1, "simulation Workers on the same map (1, 2 or 4)")
 	cpu := flag.String("cpu", "", "optional first 100 seconds CPU profile path")
 	flag.Parse()
 	outlaws, deputies := 3000, 200
@@ -106,18 +107,32 @@ func main() {
 		}
 		log.Print("Benchmark mode disables snapshots and Inspector for this process")
 	}
-	_, rt := s.NewServer(cfg)
+	var rt *s.Runtime
+	var games []*game.Game
+	if *workers == 1 {
+		_, rt = s.NewServer(cfg)
+	} else {
+		parent, local, err := game.NewPartitioned(cfg, m, *workers)
+		if err != nil {
+			log.Fatal(err)
+		}
+		// Host only the shared listener. Gameplay is bound to the Workers.
+		rt = &s.Runtime{Server: parent}
+		games = local
+		log.Printf("%d Workers, %d tiles beyond each authority boundary", *workers, game.WorkerSight)
+	}
 	opts.AfterRestore = func(bool) error {
-		g := game.New(rt, m, cfg.TickRate)
-		g.Observe(monitor, output)
-		if err := g.Populate(outlaws, deputies); err != nil {
-			return err
+		if *workers == 1 {
+			games = []*game.Game{game.New(rt, m, cfg.TickRate)}
 		}
-		// Keep browser players together without hiding towns from bots.
-		if *profile == "nearby" || *profile == "empty" {
-			g.SpawnTowns = m.Towns[:1]
+		for _, g := range games {
+			g.Observe(monitor, output)
+			// Keep browser players together without hiding towns from bots.
+			if *profile == "nearby" || *profile == "empty" {
+				g.SpawnTowns = m.Towns[:1]
+			}
 		}
-		return nil
+		return games[0].Populate(outlaws, deputies)
 	}
 	addr := os.Getenv(host.EnvHTTPAddr)
 	if addr == "" {

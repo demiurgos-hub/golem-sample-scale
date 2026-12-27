@@ -33,6 +33,24 @@ Find the **turquoise scarf and white ring**. Deputies wear gold stars, and outla
 | I | Toggle the **Inside Golem** panel. |
 | H | Hide or restore the HUD. |
 
+## Run one map on multiple Workers
+
+The default server uses ordinary `NewServer`. To compare it with two halves or four quadrants of the same map, run `npm run build` once and choose one command at a time.
+
+```sh
+go run ./cmd/server -benchmark -workers 1
+go run ./cmd/server -benchmark -workers 2
+go run ./cmd/server -benchmark -workers 4
+```
+
+`-benchmark` disables snapshots and Inspector for this process in every mode. Partitioned servers currently require both integrations to be off. The network endpoint and bot commands stay the same. Bot counts apply to the entire server.
+
+The [partition setup](internal/game/partition.go) distributes one seeded population across the Workers. Each Worker receives remote actors up to 32 tiles (512 world units) past its authority boundary. That covers the 24-tile player radius, four-tile exit margin and another four tiles for movement during exchange. Each Worker owns its actor indexes, navigation and collision queries. The 48-search budget per tick is split evenly. Bot spawns are routed to their starting Worker. Independent ticks and random streams can change individual encounters.
+
+Remote actors participate in targeting through read-only replica data. The target's Worker applies damage or healing after checking the target's life and the interaction. Shots continue on their launching Worker, even after the player crosses a boundary. A cross-border projectile hit allows two ticks of target motion while the request travels to the owner.
+
+The browser's `/api/pulse` shows Worker zero. Use `/api/pulse?recent=1` for the latest ten intervals per Worker, grouped by Worker ID. `Sessions` and `MinSessions` count players across the whole server. `LocalSessions`, live actors, respawn queues, replicas and tick times belong to each Worker. `Crossings` measures time from observing an actor outside its region to installing it on the new owner. `WorkerStats` carries engine counters since startup. Independent Workers sample at slightly different times, so a moving actor can appear on both sides of two adjacent samples.
+
 ## Watch replication in two windows
 
 Open the game in two browser windows and press **I** in each. Each window has its own avatar ID. Both the client and the Golem Inspector list [Player](schemas/entities/player.yaml), [Outlaw](schemas/entities/outlaw.yaml) and [Deputy](schemas/entities/deputy.yaml) separately. All three share the [server simulation](internal/game/game.go) and [Phaser rider view](web/src/views.ts). Only the owning player receives the `self` flag.
