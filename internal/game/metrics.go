@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/demiurgos-hub/golem-engine/golem"
 	"github.com/demiurgos-hub/quic-go"
 )
 
@@ -23,8 +24,16 @@ type Counters struct {
 	Deferred, MaxPending, WaitTicks, MaxWaitTicks                          int
 	Deltas, StreamFrames, StreamMessages, DatagramFrames, DatagramPayloads int
 	ShotTicks, MaxShots                                                    int
+	RemoteHits, AppliedHits, RejectedHits, UnsentHits                      int
 }
 type Sample struct {
+	Worker                                                                golem.WorkerID
+	LocalSessions                                                         int
+	WorkerStats                                                           golem.WorkerStats
+	Crossings                                                             []Crossing `json:",omitempty"`
+	ReplicaPlayers, ReplicaOutlaws, ReplicaDeputies                       int
+	MovingOutlaws, MovingDeputies                                         int
+	AuthorityErrors                                                       int
 	RSSBytes                                                              int64 `json:",omitempty"`
 	Sockets                                                               []quic.ServerSocketStats
 	MaxStreamBatchesQueued                                                int
@@ -40,8 +49,8 @@ type Sample struct {
 type Monitor struct {
 	last   atomic.Pointer[Sample]
 	mu     sync.Mutex
-	recent [10]*Sample
-	next   int
+	recent [4][10]*Sample
+	next   [4]int
 }
 
 func (m *Monitor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -52,9 +61,11 @@ func (m *Monitor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		recent, next := m.recent, m.next
 		m.mu.Unlock()
 		var samples []*Sample
-		for i := range recent {
-			if s := recent[(i+next)%len(recent)]; s != nil {
-				samples = append(samples, s)
+		for id, ring := range recent {
+			for i := range ring {
+				if s := ring[(i+next[id])%len(ring)]; s != nil {
+					samples = append(samples, s)
+				}
 			}
 		}
 		json.NewEncoder(w).Encode(samples)
@@ -63,6 +74,9 @@ func (m *Monitor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(m.last.Load())
 }
 func (g *Game) Observe(m *Monitor, output io.Writer) {
+	if g.region != nil {
+		g.region.observed = true
+	}
 	var start time.Time
 	var ns []int64
 	minimum := math.MaxInt
@@ -74,7 +88,11 @@ func (g *Game) Observe(m *Monitor, output io.Writer) {
 			return
 		}
 		ns = append(ns, int64(wall))
-		minimum = min(minimum, len(g.players))
+		players := len(g.players)
+		if g.region != nil {
+			players = int(g.region.mesh.players.Load())
+		}
+		minimum = min(minimum, players)
 		r := g.rt.Server.ReplicationStats()
 		c := &g.stats
 		c.Deltas += r.DeltasFlushed
@@ -131,8 +149,14 @@ func (g *Game) Observe(m *Monitor, output io.Writer) {
 				}
 			case Deputy:
 				s.Deputies++
+				if moving {
+					s.MovingDeputies++
+				}
 			case Outlaw:
 				s.Outlaws++
+				if moving {
+					s.MovingOutlaws++
+				}
 			}
 		}
 		slices.Sort(ns)
@@ -152,17 +176,59 @@ func (g *Game) Observe(m *Monitor, output io.Writer) {
 			}
 		}
 		s.TickNS = slices.Clone(ns)
+		s.LocalSessions = s.Sessions
+		if g.region != nil {
+			s.Sessions = players
+			g.observeRegion(&s)
+		}
+		m.mu.Lock()
 		if output != nil {
 			json.NewEncoder(output).Encode(s)
 		}
-		m.mu.Lock()
-		m.recent[m.next] = &s
-		m.next = (m.next + 1) % len(m.recent)
+		id := s.Worker
+		m.recent[id][m.next[id]] = &s
+		m.next[id] = (m.next[id] + 1) % len(m.recent[id])
 		m.mu.Unlock()
-		m.last.Store(&s)
+		if s.Worker == 0 {
+			m.last.Store(&s)
+		}
 		start = now
 		ns = ns[:0]
 		*c = Counters{}
 		minimum = math.MaxInt
 	})
+}
+
+// Verify the slot ledger against active and queued actors and the engine's
+// local registry. Independent Workers sample at slightly different times.
+func (g *Game) observeRegion(s *Sample) {
+	r := g.region
+	s.Worker = r.worker.ID()
+	s.WorkerStats = r.worker.Stats()
+	s.Crossings = r.crossings
+	r.crossings = nil
+	for _, a := range r.ghosts {
+		switch a.Kind() {
+		case Player:
+			s.ReplicaPlayers++
+		case Outlaw:
+			s.ReplicaOutlaws++
+		case Deputy:
+			s.ReplicaDeputies++
+		}
+	}
+	actual := [4]int{0, s.Players + s.QueuedPlayers, s.Outlaws + s.QueuedOutlaws, s.Deputies + s.QueuedDeputies}
+	if actual != r.slots || actual[Player] != len(g.players) || actual[Player] != s.LocalSessions || actual[Outlaw]+actual[Deputy] != len(g.npcs) {
+		s.AuthorityErrors++
+	}
+	owned := r.worker.All()
+	if len(owned) != len(g.actors) {
+		s.AuthorityErrors++
+	}
+	for _, e := range owned {
+		a := g.actors[e.EntityID()]
+		if a == nil || a.actorEntity != e || a.remote || r.ghosts[e.EntityID()] != nil {
+			s.AuthorityErrors++
+		}
+	}
 }

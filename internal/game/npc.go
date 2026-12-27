@@ -19,6 +19,16 @@ type brain struct {
 }
 
 func (g *Game) Populate(outlaws, deputies int) error {
+	if g.region != nil {
+		return g.populate(outlaws, deputies, func(p V) *Game {
+			id, _ := g.region.worker.Partitioner().Locate(point(p))
+			return g.region.mesh.games[id]
+		})
+	}
+	return g.populate(outlaws, deputies, func(V) *Game { return g })
+}
+
+func (g *Game) populate(outlaws, deputies int, owner func(V) *Game) error {
 	for i := 0; i < outlaws+deputies; i++ {
 		k := int32(Outlaw)
 		var p V
@@ -57,23 +67,27 @@ func (g *Game) Populate(outlaws, deputies int) error {
 		}
 		a := makeActor(p, k)
 		a.next = 1 + r.Intn(g.ticks(1.5))
-		if err := g.rt.Server.CreateEntity(a.actorEntity); err != nil {
+		dst := owner(p)
+		if err := dst.rt.Server.CreateEntity(a.actorEntity); err != nil {
 			return err
 		}
-		g.register(a)
+		dst.register(a)
 		// CP initially inserts new shapes at the origin. Flush their pending
 		// positions in small groups to avoid a quadratic set of overlapping pairs.
-		if i%32 == 31 {
-			g.index.OverlapCircle(0, 0, 1, 1<<Outlaw)
+		if len(dst.npcs)%32 == 31 {
+			dst.index.OverlapCircle(0, 0, 1, 1<<Outlaw)
 		}
-		g.npcs = append(g.npcs, a)
+		dst.npcs = append(dst.npcs, a)
+		if dst.region != nil {
+			dst.region.slots[k]++
+		}
 	}
 	return nil
 }
 
 func (g *Game) decide(a *actor) {
 	a.next = g.after(Think)
-	target := g.actors[a.target]
+	target := g.visible(a.target)
 	if target != nil && (target.Hp() == 0 || target.pos.Sub(a.home).Len() > Leash || target.pos.Sub(a.pos).Len() > Leash) {
 		target = nil
 	}
@@ -149,7 +163,11 @@ func (g *Game) plan(a *actor, goal V) {
 }
 func (g *Game) routes() {
 	// One outstanding entry per NPC. The latest goal replaces older work.
-	n := min(len(g.queue), RouteBudget)
+	budget := RouteBudget
+	if g.region != nil {
+		budget /= len(g.region.mesh.games)
+	}
+	n := min(len(g.queue), budget)
 	for _, a := range g.queue[:n] {
 		a.queued = false
 		if a.Hp() == 0 {
