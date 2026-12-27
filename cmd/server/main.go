@@ -106,6 +106,10 @@ func main() {
 		}
 		log.Print("Benchmark mode disables snapshots and Inspector for this process")
 	}
+	if *benchmark {
+		*workers = frontierSetting("FRONTIER_WORKERS", *workers, 2, 4)
+		cfg.WebTransportSocketCount = frontierSetting("FRONTIER_SOCKETS", 4, 4, 8)
+	}
 	var rt *s.Runtime
 	var games []*game.Game
 	if *workers == 1 {
@@ -133,6 +137,9 @@ func main() {
 		rt = &s.Runtime{Server: parent}
 		games = local
 		log.Printf("%d Workers, %d tiles beyond each authority boundary", *workers, game.WorkerSight)
+	}
+	if *benchmark {
+		go frontierWatch(rt.Server)
 	}
 	opts.AfterRestore = func(bool) error {
 		if *workers == 1 {
