@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"runtime/debug"
 	"runtime/pprof"
 	"time"
 
@@ -21,8 +22,9 @@ import (
 )
 
 func main() {
+	log.Printf("benchmark GC percent 250 (previous %d)", debug.SetGCPercent(250))
 	const local = "127.0.0.1:8115"
-	transport := flag.String("transport", "websocket", "websocket or webtransport")
+	transport := flag.String("transport", "webtransport", "websocket or webtransport")
 	profile := flag.String("profile", "full", "full, smoke, nearby or empty (browser integration tests)")
 	metrics := flag.String("metrics", "", "optional server JSONL output")
 	benchmark := flag.Bool("benchmark", true, "run without snapshots or Inspector for Worker comparisons")
@@ -70,7 +72,7 @@ func main() {
 		http.ServeContent(w, r, "frontier.bin", time.Time{}, bytes.NewReader(m.Tiles))
 	})
 	cfg := golem.ServerConfig{
-		TickRate: 60, CellSize: 16 * world.Unit, StateUpdateLane: golem.StateUpdateLaneStream,
+		TickRate: 60, CellSize: 16 * world.Unit, StateUpdateLane: golem.StateUpdateLaneDatagram,
 		Transport: golem.TransportWebSocket,
 	}
 	switch *transport {
