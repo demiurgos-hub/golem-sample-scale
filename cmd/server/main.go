@@ -25,7 +25,7 @@ func main() {
 	transport := flag.String("transport", "websocket", "websocket or webtransport")
 	profile := flag.String("profile", "full", "full, smoke, nearby or empty (browser integration tests)")
 	metrics := flag.String("metrics", "", "optional server JSONL output")
-	benchmark := flag.Bool("benchmark", false, "run without snapshots or Inspector for Worker comparisons")
+	benchmark := flag.Bool("benchmark", true, "run without snapshots or Inspector for Worker comparisons")
 	workers := flag.Int("workers", 1, "simulation Workers on the same map (1, 2 or 4)")
 	cpu := flag.String("cpu", "", "optional first 100 seconds CPU profile path")
 	flag.Parse()
