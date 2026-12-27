@@ -14,7 +14,7 @@ func (g *Game) nearby(p V, r float64, mask uint32) []int64 {
 func (g *Game) nearest(a *actor, r float64, mask uint32, heal, los bool) *actor {
 	var best *actor
 	for _, id := range g.nearby(a.pos, r, mask) {
-		b := g.visible(id)
+		b := g.actors[id]
 		if b == nil || a == b || b.Hp() == 0 || heal && b.Hp() == MaxHP {
 			continue
 		}
@@ -60,25 +60,12 @@ func (g *Game) act(a *actor, k int) {
 	a.ready[k] = g.after(cooldown[k])
 }
 func (g *Game) hit(src, b *actor, amount int32) {
-	if b.remote {
-		g.sendHit(src, b, amount, V{})
-		return
-	}
-	var attacker int64
-	var origin V
-	if src != nil {
-		attacker, origin = src.EntityID(), src.pos
-	}
-	g.applyHit(attacker, origin, b, amount)
-}
-
-func (g *Game) applyHit(attacker int64, origin V, b *actor, amount int32) {
 	if b.Hp() == 0 {
 		return
 	}
 	old := b.Hp()
 	b.SetHp(min(MaxHP, max(0, old+amount)))
-	for _, id := range g.audience(b.EntityID()) {
+	for _, id := range g.rt.Server.SessionsKnowing(b.EntityID()) {
 		_ = g.rt.Events.SendImpact(id, b.Hp()-old, b.EntityID())
 	}
 	if b.Hp() == 0 {
@@ -92,8 +79,8 @@ func (g *Game) applyHit(attacker int64, origin V, b *actor, amount int32) {
 		b.until = 0
 		b.brain = brain{queued: b.queued}
 		g.stats.Deaths++
-	} else if attacker != 0 && b.Kind() == Outlaw && origin.Sub(b.home).Len() < Leash {
-		b.target = attacker
+	} else if src != nil && b.Kind() == Outlaw && src.pos.Sub(b.home).Len() < Leash {
+		b.target = src.EntityID()
 		b.next = g.tick
 	}
 }
@@ -112,15 +99,11 @@ func (g *Game) launch(a *actor, target V) {
 	}
 	// Freeze the audience at launch. A later stop must reach the same
 	// observers even if the shooter moves out of view or disconnects.
-	recipients := g.audience(a.EntityID())
+	recipients := g.rt.Server.SessionsKnowing(a.EntityID())
 	if !slices.Contains(recipients, a.session) {
 		recipients = append(recipients, a.session)
 	}
-	if g.region != nil {
-		g.nextShotID = g.region.mesh.nextShot.Add(1)
-	} else {
-		g.nextShotID++
-	}
+	g.nextShotID++
 	g.shots = append(g.shots, shot{
 		id: g.nextShotID, source: a.EntityID(), pos: a.pos, dir: dir,
 		left: Range, recipients: recipients,
@@ -158,7 +141,7 @@ func (g *Game) fly() {
 		first := g.WallHit(p.pos, end)
 		var victim *actor
 		for _, id := range g.nearby(p.pos, length+HitRadius, 1<<Outlaw) {
-			b := g.visible(id)
+			b := g.actors[id]
 			if b == nil || b.Hp() == 0 {
 				continue
 			}
@@ -170,16 +153,12 @@ func (g *Game) fly() {
 		if first <= 1 || !g.Open(end) {
 			x, y := p.pos.Add(d.Mul(min(first, 1))).Wire()
 			for _, id := range p.recipients {
-				if g.region != nil || g.players[id] != nil {
+				if g.players[id] != nil {
 					_ = g.rt.Events.SendShotStopped(id, p.id, x, y)
 				}
 			}
 			if victim != nil {
-				if victim.remote {
-					g.sendHit(g.visible(p.source), victim, -ShotDamage, p.pos.Add(d.Mul(first)))
-				} else {
-					g.hit(g.visible(p.source), victim, -ShotDamage)
-				}
+				g.hit(g.actors[p.source], victim, -ShotDamage)
 				g.stats.Hits++
 			}
 			continue
