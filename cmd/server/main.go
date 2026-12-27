@@ -10,6 +10,7 @@ import (
 	"os"
 	"runtime"
 	"runtime/pprof"
+	"strconv"
 	"time"
 
 	"github.com/demiurgos-hub/golem-engine/golem"
@@ -29,6 +30,18 @@ func main() {
 	workers := flag.Int("workers", 1, "simulation Workers on the same map (1, 2 or 4)")
 	cpu := flag.String("cpu", "", "optional first 100 seconds CPU profile path")
 	flag.Parse()
+	if *benchmark {
+		if v := os.Getenv("FRONTIER_WORKERS"); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || (n != 1 && n != 2 && n != 4) {
+				log.Fatal("FRONTIER_WORKERS must be 1, 2 or 4")
+			}
+			*workers = n
+		}
+		if v := os.Getenv("FRONTIER_TRANSPORT"); v != "" {
+			*transport = v
+		}
+	}
 	outlaws, deputies := 3000, 200
 	switch *profile {
 	case "smoke", "nearby":
@@ -76,6 +89,7 @@ func main() {
 	}
 	switch *transport {
 	case "websocket":
+		cfg.StateUpdateLane = golem.StateUpdateLaneStream
 	case "webtransport":
 		cfg.Transport, cfg.Addr = golem.TransportWebTransport, local
 	default:
