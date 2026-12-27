@@ -10,6 +10,7 @@ import (
 	"os"
 	"runtime"
 	"runtime/pprof"
+	"strconv"
 	"time"
 
 	"github.com/demiurgos-hub/golem-engine/golem"
@@ -26,7 +27,7 @@ func main() {
 	profile := flag.String("profile", "full", "full, smoke, nearby or empty (browser integration tests)")
 	metrics := flag.String("metrics", "", "optional server JSONL output")
 	benchmark := flag.Bool("benchmark", true, "run without snapshots or Inspector for Worker comparisons")
-	workers := flag.Int("workers", 1, "simulation Workers on the same map (1, 2 or 4)")
+	workers := flag.Int("workers", 2, "simulation Workers on the same map (1, 2 or 4)")
 	cpu := flag.String("cpu", "", "optional first 100 seconds CPU profile path")
 	flag.Parse()
 	outlaws, deputies := 3000, 200
@@ -110,7 +111,21 @@ func main() {
 	if *workers == 1 {
 		_, rt = s.NewServer(cfg)
 	} else {
+		// The listener sizes its writer groups at construction. Restore the
+		// measured parallelism before any connections or ticks can start.
+		var previous int
+		if value := os.Getenv("FRONTIER_WRITER_PROCS"); *benchmark && value != "" {
+			size, err := strconv.Atoi(value)
+			if err != nil || (size != 8 && size != 16) {
+				log.Fatal("FRONTIER_WRITER_PROCS must be 8 or 16")
+			}
+			previous = runtime.GOMAXPROCS(size)
+		}
 		parent, local, err := game.NewPartitioned(cfg, m, *workers)
+		if previous != 0 {
+			size := runtime.GOMAXPROCS(previous)
+			log.Printf("Benchmark writer sizing %d, gameplay GOMAXPROCS %d", size, runtime.GOMAXPROCS(0))
+		}
 		if err != nil {
 			log.Fatal(err)
 		}
