@@ -81,6 +81,7 @@ type actor struct {
 	ready                            [4]int
 	crossing                         time.Time
 	remote                           bool
+	replicaTick                      int
 	brain
 }
 type Game struct {
@@ -351,6 +352,9 @@ func (g *Game) step() {
 		} else if g.tick < a.until {
 			g.move(a, a.dir.Mul(Speed/float64(g.hz)))
 		}
+		if g.region != nil {
+			g.region.considerCrossing(a)
+		}
 	}
 	for _, a := range g.npcs {
 		a.prev = a.pos
@@ -366,10 +370,13 @@ func (g *Game) step() {
 	for _, a := range g.npcs {
 		if a.Hp() > 0 {
 			g.follow(a)
+			if g.region != nil {
+				g.region.considerCrossing(a)
+			}
 		}
 	}
 	g.fly()
 	if g.region != nil {
-		g.publishBorder()
+		g.region.observeCrossings()
 	}
 }

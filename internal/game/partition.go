@@ -2,7 +2,6 @@ package game
 
 import (
 	"fmt"
-	"math"
 	"math/rand"
 	"net/http"
 	"slices"
@@ -28,14 +27,13 @@ type mesh struct {
 }
 
 type region struct {
-	mesh      *mesh
-	worker    *golem.Worker
-	border    atomic.Pointer[[]int64]
-	ghosts    map[int64]*actor
-	crossings []Crossing
-	observed  bool
-	departed  []int64
-	slots     [4]int
+	mesh       *mesh
+	worker     *golem.Worker
+	ghosts     map[int64]*actor
+	crossings  []Crossing
+	observed   bool
+	candidates []*actor
+	slots      [4]int
 }
 
 type botSpawn struct{ pos V }
@@ -117,7 +115,6 @@ func (g *Game) depart(e golem.Entity, _ golem.WorkerID) {
 		panic("departing actor missing")
 	}
 	g.region.slots[a.Kind()]--
-	g.region.departed = append(g.region.departed, id)
 	delete(g.actors, id)
 	g.index.Remove(id)
 	if a.Kind() == Player {
@@ -180,65 +177,47 @@ func (g *Game) arrive(e golem.Entity, from golem.WorkerID) {
 	a.crossing = time.Time{}
 }
 
-// Only IDs cross this boundary. Worker.Replica is the sole source of remote
-// poses and public state, including in the overlap at the four-way corner.
-func (g *Game) publishBorder() {
-	r := g.region
+// Collect potential crossings in the existing movement loops. The exact
+// site check still uses wire coordinates at the end of the simulation.
+func (r *region) considerCrossing(a *actor) {
+	if !r.observed {
+		return
+	}
 	const mid = world.Size / 2
-	four := len(r.mesh.games) == 4
-	ids := make([]int64, 0, len(g.actors)/8)
-	for id, a := range g.actors {
-		p := a.pos
-		if math.Abs(p.X-mid) <= WorkerSight+1 || four && math.Abs(p.Y-mid) <= WorkerSight+1 {
-			ids = append(ids, id)
-		}
-		dst, _ := r.worker.Partitioner().Locate(point(p))
+	id := r.worker.ID()
+	p := a.pos
+	if (id%2 == 0 && p.X < mid-1 || id%2 == 1 && p.X > mid+1) &&
+		(len(r.mesh.games) == 2 || id < 2 && p.Y < mid-1 || id >= 2 && p.Y > mid+1) {
+		a.crossing = time.Time{}
+		return
+	}
+	r.candidates = append(r.candidates, a)
+}
+
+func (r *region) observeCrossings() {
+	for _, a := range r.candidates {
+		dst, _ := r.worker.Partitioner().Locate(point(a.pos))
 		if dst == r.worker.ID() {
 			a.crossing = time.Time{}
 		} else if a.crossing.IsZero() {
 			a.crossing = time.Now()
 		}
 	}
-	r.border.Store(&ids)
+	clear(r.candidates)
+	r.candidates = r.candidates[:0]
 }
 
+// Use the accepted Worker view, including direct handoffs and corners.
+// The engine alone decides which entities belong in the overlap.
 func (g *Game) syncReplicas() {
 	r := g.region
-	// Keep tracking an accepted sample until the engine withdraws it, even
-	// when the publisher advances ahead of this tick.
+	for v := range r.worker.Replicas() {
+		g.refresh(r.ghosts[v.ID], v)
+	}
 	for id, a := range r.ghosts {
-		v, ok := r.worker.Replica(id)
-		if !ok {
+		if a.replicaTick != g.tick {
 			delete(r.ghosts, id)
 			g.index.Remove(id)
-			continue
-		}
-		g.refresh(a, v)
-	}
-	// A direct handoff can publish to its source before the destination
-	// has run its first simulation tick with the new actor.
-	g.discover(r.departed)
-	r.departed = r.departed[:0]
-	for _, other := range r.mesh.games {
-		if other == g {
-			continue
-		}
-		ids := other.region.border.Load()
-		if ids == nil {
-			continue
-		}
-		g.discover(*ids)
-	}
-}
-
-func (g *Game) discover(ids []int64) {
-	r := g.region
-	for _, id := range ids {
-		if r.ghosts[id] != nil {
-			continue
-		}
-		if v, ok := r.worker.Replica(id); ok {
-			g.refresh(nil, v)
 		}
 	}
 }
@@ -277,6 +256,7 @@ func (g *Game) refresh(a *actor, v golem.ReplicaView) {
 		}
 	}
 	// This detached copy never enters the authoritative registry or tick list.
+	a.replicaTick = g.tick
 	a.SetHp(hp)
 	a.SetLife(life)
 }
