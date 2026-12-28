@@ -5,7 +5,7 @@ go 1.26.0
 tool github.com/demiurgos-hub/golem-engine/cmd/golem-bake
 
 require (
-	github.com/demiurgos-hub/golem-engine v0.4.2-0.20261228194453-76f93d098ba1
+	github.com/demiurgos-hub/golem-engine v0.4.2-0.20261228201918-e994700f8696
 	github.com/demiurgos-hub/golem-engine/golem/collision v0.4.2-0.20261228153449-2f5e8c0bdd25
 	github.com/demiurgos-hub/golem-engine/golem/collision/cp v0.4.2-0.20261228192426-c86ad47176de
 	github.com/demiurgos-hub/golem-engine/golem/nav v0.4.1

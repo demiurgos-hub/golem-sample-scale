@@ -124,7 +124,7 @@ func New(rt *s.Runtime, m *world.Map, hz int) *Game {
 	rt.Commands.BindAllHandlers(func(sess *golem.Session, err error) {
 		g.stats.CommandErrors++
 		if srv.Partitioned() {
-			log.Printf("player command from session %d: %v", sess.ID, err)
+			sess.LogCommandError(err)
 		}
 	})
 	srv.OnTick(func(_ float64, _ *golem.Server) { g.step() })
