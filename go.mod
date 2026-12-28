@@ -5,9 +5,9 @@ go 1.26.0
 tool github.com/demiurgos-hub/golem-engine/cmd/golem-bake
 
 require (
-	github.com/demiurgos-hub/golem-engine v0.4.2-0.20261227095727-258d946ad9f7
-	github.com/demiurgos-hub/golem-engine/golem/collision v0.4.1
-	github.com/demiurgos-hub/golem-engine/golem/collision/cp v0.4.1
+	github.com/demiurgos-hub/golem-engine v0.4.2-0.20261228194453-76f93d098ba1
+	github.com/demiurgos-hub/golem-engine/golem/collision v0.4.2-0.20261228153449-2f5e8c0bdd25
+	github.com/demiurgos-hub/golem-engine/golem/collision/cp v0.4.2-0.20261228192426-c86ad47176de
 	github.com/demiurgos-hub/golem-engine/golem/nav v0.4.1
 	github.com/demiurgos-hub/golem-engine/golem/nav/kelindar v0.4.1
 	github.com/demiurgos-hub/quic-go v0.66.0-golem.2
@@ -17,7 +17,7 @@ require (
 	github.com/alitto/pond/v2 v2.7.1 // indirect
 	github.com/coder/websocket v1.8.14 // indirect
 	github.com/demiurgos-hub/golem-engine/golem/geometry v0.1.1 // indirect
-	github.com/demiurgos-hub/golem-engine/golem/physics3d v0.1.1 // indirect
+	github.com/demiurgos-hub/golem-engine/golem/physics3d v0.1.2-0.20261228153449-2f5e8c0bdd25 // indirect
 	github.com/demiurgos-hub/webtransport-go v0.14.0-golem.1 // indirect
 	github.com/dunglas/httpsfv v1.1.1 // indirect
 	github.com/jakecoffman/cp/v2 v2.4.0 // indirect

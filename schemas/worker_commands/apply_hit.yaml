@@ -1,0 +1,11 @@
+worker_command: ApplyHit
+target: entity
+fields:
+  source_id: int64
+  origin_x: double
+  origin_y: double
+  impact_x: double
+  impact_y: double
+  amount: int32
+  life: int32
+  submitted_nanos: int64

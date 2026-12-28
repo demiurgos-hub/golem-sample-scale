@@ -78,7 +78,7 @@ func (g *Game) applyHit(attacker int64, origin V, b *actor, amount int32) {
 	}
 	old := b.Hp()
 	b.SetHp(min(MaxHP, max(0, old+amount)))
-	for _, id := range g.audience(b.EntityID()) {
+	for _, id := range g.rt.Server.SessionsKnowing(b.EntityID()) {
 		_ = g.rt.Events.SendImpact(id, b.Hp()-old, b.EntityID())
 	}
 	if b.Hp() == 0 {
@@ -112,7 +112,7 @@ func (g *Game) launch(a *actor, target V) {
 	}
 	// Freeze the audience at launch. A later stop must reach the same
 	// observers even if the shooter moves out of view or disconnects.
-	recipients := g.audience(a.EntityID())
+	recipients := g.rt.Server.SessionsKnowing(a.EntityID())
 	if !slices.Contains(recipients, a.session) {
 		recipients = append(recipients, a.session)
 	}

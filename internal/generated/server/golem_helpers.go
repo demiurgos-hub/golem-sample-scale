@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	_log "log"
 	"os"
 	_sync "sync"
 	"time"
@@ -20,9 +21,10 @@ const SchemaFingerprint = "bf9e5413144922ce4e30ac5c29bc56860c2a876c113cff0905075
 
 // Runtime wires the generated go-server integration to a golem.Server.
 type Runtime struct {
-	Server   *golem.Server
-	Commands *CommandRouter
-	Events   *EventBroadcaster
+	Server         *golem.Server
+	Commands       *CommandRouter
+	Events         *EventBroadcaster
+	WorkerCommands *WorkerCommandRouter
 }
 
 // NewServer creates a golem.Server and attaches the generated runtime helpers.
@@ -43,7 +45,49 @@ func NewRuntime(srv *golem.Server) *Runtime {
 	rt := &Runtime{Server: srv}
 	rt.Commands = NewCommandRouter(srv)
 	rt.Events = NewEventBroadcaster(srv)
+	rt.WorkerCommands = &WorkerCommandRouter{worker: srv.Worker()}
 	return rt
+}
+
+// WorkerCommandRouter sends internal commands and registers handlers on one
+// Worker. Use NewWorkerRuntime on each Worker of a partitioned server.
+type WorkerCommandRouter struct {
+	worker *golem.Worker
+}
+
+// ApplyHitWorkerCommand is the in-memory payload for ApplyHit.
+type ApplyHitWorkerCommand struct {
+	Amount         int32
+	ImpactX        float64
+	ImpactY        float64
+	Life           int32
+	OriginX        float64
+	OriginY        float64
+	SourceID       int64
+	SubmittedNanos int64
+}
+
+func (m ApplyHitWorkerCommand) golemClone() ApplyHitWorkerCommand {
+	return m
+}
+
+// SendApplyHit queues an owned copy for deferred one-way delivery.
+// A nil error reports admission only.
+func (r *WorkerCommandRouter) SendApplyHit(entityID int64, cmd ApplyHitWorkerCommand) error {
+	return golem.SendWorkerCommand(r.worker, golem.WorkerEntityTarget(entityID), cmd.golemClone())
+}
+
+// OnApplyHit installs this Worker's tick handler. Pass nil to unregister it.
+// The runtime supplies the sender's Worker ID.
+func (r *WorkerCommandRouter) OnApplyHit(fn func(from golem.WorkerID, target golem.Entity, cmd ApplyHitWorkerCommand)) {
+	var handler func(golem.WorkerID, golem.Entity, ApplyHitWorkerCommand) (any, error)
+	if fn != nil {
+		handler = func(from golem.WorkerID, target golem.Entity, cmd ApplyHitWorkerCommand) (any, error) {
+			fn(from, target, cmd)
+			return nil, nil
+		}
+	}
+	golem.RegisterEntityWorkerCommand(r.worker, handler)
 }
 
 // SaveSnapshot writes a schema-checked entity snapshot using the generated
@@ -239,7 +283,8 @@ func RestoreEntity(rec snapshot.Record) (golem.Entity, error) {
 	return nil, fmt.Errorf("snapshot: unknown entity type %q", rec.TypeName)
 }
 
-// CommandErrorHandler receives command decode or dispatch errors from bound handlers.
+// CommandErrorHandler receives decode and dispatch errors on the session's
+// current Worker, including asynchronous delivery failures after handoffs.
 type CommandErrorHandler func(sess *golem.Session, err error)
 
 // CommandRouter decodes ClientMessage payloads, validates ownership for
@@ -247,13 +292,18 @@ type CommandErrorHandler func(sess *golem.Session, err error)
 // registered handlers.
 type CommandRouter struct {
 	srv     *golem.Server
+	_errors [golem.PlayerCommandUnordered + 1]CommandErrorHandler
 	onInput func(senderID int64, entity *SyncedPlayer, cmd *InputCommand)
 }
 
-// NewCommandRouter creates a router bound to the given server for ownership
-// checks and entity lookups.
+// NewCommandRouter creates a router bound to the given server. In partitioned
+// games install one per Worker before Run, including on remote destinations.
 func NewCommandRouter(srv *golem.Server) *CommandRouter {
-	return &CommandRouter{srv: srv}
+	r := &CommandRouter{srv: srv}
+	if srv.Partitioned() {
+		srv.SetPlayerCommandRouter(r.deliver, r.report)
+	}
+	return r
 }
 
 // OnInput registers the handler for Input commands.
@@ -271,20 +321,46 @@ type InputCommandReceiver interface {
 	OnInputCommand(senderID int64, cmd *InputCommand)
 }
 
-// Dispatch decodes a serialized ClientMessage and routes it to the matching handler.
-// For entity-targeted commands, ownership is validated and the entity is resolved first.
-// If the entity implements the matching CommandReceiver interface, that method is called.
-// Any registered callback set via On{CommandName} fires independently if set.
+// Dispatch decodes one ordered ClientMessage on the sender's current tick.
+// On partitioned servers remote delivery is asynchronous. The authoritative
+// Worker invokes the entity receiver and any registered callback there.
 func (r *CommandRouter) Dispatch(senderID int64, data []byte) error {
 	var msg ClientMessage
 	if err := msg.Unmarshal(data); err != nil {
 		return err
 	}
-	switch p := msg.Payload.(type) {
+	return r.route(senderID, msg.Payload, golem.PlayerCommandStream)
+}
+
+// Each decoded payload owns its strings, byte slices and nested values.
+func (r *CommandRouter) route(senderID int64, payload any, lane golem.PlayerCommandLane) error {
+	if !r.srv.Partitioned() {
+		return r.deliver(senderID, nil, payload)
+	}
+	switch p := payload.(type) {
 	case *ClientMessage_InputCommand:
-		raw, ok := r.srv.OwnedEntity(p.InputCommand.EntityId, senderID)
-		if !ok {
+		id := p.InputCommand.EntityId
+		if id <= 0 {
 			return nil
+		}
+		return r.srv.RoutePlayerCommand(senderID, id, p, lane)
+	}
+	return nil
+}
+
+func (r *CommandRouter) deliver(senderID int64, raw golem.Entity, payload any) error {
+	switch p := payload.(type) {
+	case *ClientMessage_InputCommand:
+		if r.srv.Partitioned() {
+			if raw == nil || raw.EntityID() != p.InputCommand.EntityId {
+				return nil
+			}
+		} else {
+			var ok bool
+			raw, ok = r.srv.OwnedEntity(p.InputCommand.EntityId, senderID)
+			if !ok {
+				return nil
+			}
 		}
 		provider, ok := raw.(interface{ GetSyncedPlayer() *SyncedPlayer })
 		if !ok {
@@ -293,9 +369,15 @@ func (r *CommandRouter) Dispatch(senderID int64, data []byte) error {
 		entity := provider.GetSyncedPlayer()
 		if receiver, ok := raw.(InputCommandReceiver); ok {
 			receiver.OnInputCommand(senderID, p.InputCommand)
+		} else if r.onInput == nil && r.srv.Partitioned() {
+			return fmt.Errorf("%w for Input on Worker %d", golem.ErrPlayerCommandHandler, r.srv.Worker().ID())
 		}
 		if r.onInput != nil {
 			r.onInput(senderID, entity, p.InputCommand)
+		}
+	default:
+		if r.srv.Partitioned() {
+			return fmt.Errorf("%w for %T on Worker %d", golem.ErrPlayerCommandHandler, payload, r.srv.Worker().ID())
 		}
 	}
 	return nil
@@ -303,29 +385,40 @@ func (r *CommandRouter) Dispatch(senderID int64, data []byte) error {
 
 // DispatchPacket decodes a serialized ClientPacket and routes each enclosed
 // ClientMessage in FIFO order. Malformed packets or commands close the session.
+// A routing failure leaves the connection open and later frames are still tried.
 func (r *CommandRouter) DispatchPacket(sess *golem.Session, data []byte) error {
 	var packet ClientPacket
 	if err := packet.Unmarshal(data); err != nil {
 		sess.RequestCloseWithReason("")
 		return err
 	}
+	var first error
 	for _, frame := range packet.Frames {
-		if err := r.Dispatch(sess.ID, frame); err != nil {
+		var msg ClientMessage
+		if err := msg.Unmarshal(frame); err != nil {
 			sess.RequestCloseWithReason("")
 			return err
 		}
+		if err := r.route(sess.ID, msg.Payload, golem.PlayerCommandStream); err != nil && first == nil {
+			first = err
+		}
 	}
-	return nil
+	return first
 }
 
-// DispatchDatagram decodes one datagram-sized ClientMessage and routes it.
+// DispatchDatagram decodes one unordered datagram-sized ClientMessage and routes it.
 // Malformed commands close the session.
 func (r *CommandRouter) DispatchDatagram(sess *golem.Session, data []byte) error {
-	if err := r.Dispatch(sess.ID, data); err != nil {
+	return r.datagram(sess, data, golem.PlayerCommandUnordered)
+}
+
+func (r *CommandRouter) datagram(sess *golem.Session, data []byte, lane golem.PlayerCommandLane) error {
+	var msg ClientMessage
+	if err := msg.Unmarshal(data); err != nil {
 		sess.RequestCloseWithReason("")
 		return err
 	}
-	return nil
+	return r.route(sess.ID, msg.Payload, lane)
 }
 
 // DispatchReliableUnordered routes one reliable unordered datagram command.
@@ -335,15 +428,24 @@ func (r *CommandRouter) DispatchReliableUnordered(sess *golem.Session, data []by
 
 // DispatchReliableOrdered routes one reliable ordered datagram command.
 func (r *CommandRouter) DispatchReliableOrdered(sess *golem.Session, data []byte) error {
-	return r.DispatchDatagram(sess, data)
+	return r.datagram(sess, data, golem.PlayerCommandOrdered)
+}
+
+func (r *CommandRouter) report(sess *golem.Session, lane golem.PlayerCommandLane, err error) {
+	if int(lane) < len(r._errors) && r._errors[lane] != nil {
+		r._errors[lane](sess, err)
+	} else if r.srv.Partitioned() {
+		_log.Printf("golem: player command from session %d: %v", sess.ID, err)
+	}
 }
 
 // BindStreamHandler installs DispatchPacket as the server's OnMessage hook.
 // Calling this replaces any previously registered OnMessage callback.
 func (r *CommandRouter) BindStreamHandler(onError CommandErrorHandler) {
+	r._errors[golem.PlayerCommandStream] = onError
 	r.srv.OnMessage(func(sess *golem.Session, data []byte) {
-		if err := r.DispatchPacket(sess, data); err != nil && onError != nil {
-			onError(sess, err)
+		if err := r.DispatchPacket(sess, data); err != nil {
+			r.report(sess, golem.PlayerCommandStream, err)
 		}
 	})
 }
@@ -351,9 +453,10 @@ func (r *CommandRouter) BindStreamHandler(onError CommandErrorHandler) {
 // BindReliableUnorderedHandler installs DispatchReliableUnordered as the server's reliable unordered datagram hook.
 // Calling this replaces any previously registered OnReliableUnordered callback.
 func (r *CommandRouter) BindReliableUnorderedHandler(onError CommandErrorHandler) {
+	r._errors[golem.PlayerCommandUnordered] = onError
 	r.srv.OnReliableUnordered(func(sess *golem.Session, data []byte) {
-		if err := r.DispatchReliableUnordered(sess, data); err != nil && onError != nil {
-			onError(sess, err)
+		if err := r.DispatchReliableUnordered(sess, data); err != nil {
+			r.report(sess, golem.PlayerCommandUnordered, err)
 		}
 	})
 }
@@ -361,9 +464,10 @@ func (r *CommandRouter) BindReliableUnorderedHandler(onError CommandErrorHandler
 // BindReliableOrderedHandler installs DispatchReliableOrdered as the server's reliable ordered datagram hook.
 // Calling this replaces any previously registered OnReliableOrdered callback.
 func (r *CommandRouter) BindReliableOrderedHandler(onError CommandErrorHandler) {
+	r._errors[golem.PlayerCommandOrdered] = onError
 	r.srv.OnReliableOrdered(func(sess *golem.Session, data []byte) {
-		if err := r.DispatchReliableOrdered(sess, data); err != nil && onError != nil {
-			onError(sess, err)
+		if err := r.DispatchReliableOrdered(sess, data); err != nil {
+			r.report(sess, golem.PlayerCommandOrdered, err)
 		}
 	})
 }

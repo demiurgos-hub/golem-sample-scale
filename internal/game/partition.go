@@ -20,7 +20,6 @@ const WorkerSight = Sight + Margin + 4
 
 type mesh struct {
 	games    []*Game // immutable after startup. Only access local gameplay state.
-	workers  []*golem.Worker
 	players  atomic.Int64
 	nextShot atomic.Int64
 	transit  sync.Map // id -> transfer, consumed exactly once by the arrival hook
@@ -31,6 +30,7 @@ type region struct {
 	worker     *golem.Worker
 	ghosts     map[int64]*actor
 	crossings  []Crossing
+	hitLatency []int64
 	observed   bool
 	candidates []*actor
 	slots      [4]int
@@ -95,11 +95,12 @@ func NewPartitioned(cfg golem.ServerConfig, m *world.Map, n int) (*golem.Server,
 		defer mu.Unlock()
 		return botSpawn{randomSpawn(m, rng)}, nil
 	})
-	shared := &mesh{workers: parent.Workers()}
-	for i, w := range shared.workers {
+	shared := &mesh{}
+	for i, w := range parent.Workers() {
 		g := New(s.NewWorkerRuntime(w), m, cfg.TickRate)
 		g.rng.Seed(world.Seed + int64(i))
 		g.region = &region{mesh: shared, worker: w, ghosts: map[int64]*actor{}}
+		g.rt.WorkerCommands.OnApplyHit(g.receiveHit)
 		w.OnDeparture(g.depart)
 		w.OnArrival(g.arrive)
 		w.OnTickStart(func(uint64) { g.syncReplicas() })
@@ -269,51 +270,39 @@ func (g *Game) visible(id int64) *actor {
 	return a
 }
 
-// SessionsKnowing is concurrency-safe. A migrated session remains reachable
-// through the shared listener, including for a shot's frozen audience.
-func (g *Game) audience(id int64) []int64 {
-	if g.region == nil {
-		return g.rt.Server.SessionsKnowing(id)
-	}
-	var ids []int64
-	for _, w := range g.region.mesh.workers {
-		ids = append(ids, w.SessionsKnowing(id)...)
-	}
-	slices.Sort(ids)
-	return slices.Compact(ids)
-}
-
-type hitRequest struct {
-	Source         int64
-	Origin, Impact V
-	Amount, Life   int32
-}
+// Workers share one monotonic clock even when their tick numbers diverge.
+var hitClock = time.Now()
 
 func (g *Game) sendHit(src, b *actor, amount int32, impact V) {
-	req := hitRequest{Amount: amount, Life: b.Life(), Impact: impact}
-	if src != nil {
-		req.Source, req.Origin = src.EntityID(), src.pos
+	cmd := s.ApplyHitWorkerCommand{
+		Amount: amount, Life: b.Life(), ImpactX: impact.X, ImpactY: impact.Y,
 	}
-	shared := g.region.mesh
-	err := golem.SendRequest(g.region.worker, b.EntityID(), req, func(w *golem.Worker, e golem.Entity, h hitRequest) {
-		// Delivery follows authority. Only the receiving Worker touches the target.
-		dst := shared.games[w.ID()]
-		target := dst.actors[e.EntityID()]
-		if target == nil || !dst.acceptHit(target, h) {
-			dst.stats.RejectedHits++
-			return
-		}
-		dst.applyHit(h.Source, h.Origin, target, h.Amount)
-		dst.stats.AppliedHits++
-	})
-	if err != nil {
+	if src != nil {
+		cmd.SourceID, cmd.OriginX, cmd.OriginY = src.EntityID(), src.pos.X, src.pos.Y
+	}
+	cmd.SubmittedNanos = time.Since(hitClock).Nanoseconds()
+	if err := g.rt.WorkerCommands.SendApplyHit(b.EntityID(), cmd); err != nil {
 		g.stats.UnsentHits++
 	} else {
 		g.stats.RemoteHits++
 	}
 }
 
-func (g *Game) acceptHit(a *actor, h hitRequest) bool {
+func (g *Game) receiveHit(_ golem.WorkerID, e golem.Entity, h s.ApplyHitWorkerCommand) {
+	if g.region.observed {
+		ns := time.Since(hitClock).Nanoseconds() - h.SubmittedNanos
+		g.region.hitLatency = append(g.region.hitLatency, ns)
+	}
+	target := g.actors[e.EntityID()]
+	if target == nil || target.actorEntity != e || !g.acceptHit(target, h) {
+		g.stats.RejectedHits++
+		return
+	}
+	g.applyHit(h.SourceID, V{X: h.OriginX, Y: h.OriginY}, target, h.Amount)
+	g.stats.AppliedHits++
+}
+
+func (g *Game) acceptHit(a *actor, h s.ApplyHitWorkerCommand) bool {
 	if a.Life() != h.Life || a.Hp() == 0 {
 		return false
 	}
@@ -322,7 +311,7 @@ func (g *Game) acceptHit(a *actor, h hitRequest) bool {
 	case -ShotDamage:
 		// The firing Worker already swept the segment against walls and the
 		// accepted pose. Bound target drift during the return trip to two ticks.
-		return a.Kind() == Outlaw && a.pos.Sub(h.Impact).Len() <= HitRadius+2*ChaseSpeed/float64(g.hz)
+		return a.Kind() == Outlaw && a.pos.Sub(V{X: h.ImpactX, Y: h.ImpactY}).Len() <= HitRadius+2*ChaseSpeed/float64(g.hz)
 	case -MeleeDamage:
 		if a.Kind() != Outlaw {
 			return false
@@ -346,5 +335,6 @@ func (g *Game) acceptHit(a *actor, h hitRequest) bool {
 	default:
 		return false
 	}
-	return h.Source != 0 && a.pos.Sub(h.Origin).Len() <= reach && g.WallHit(h.Origin, a.pos) > 1
+	origin := V{X: h.OriginX, Y: h.OriginY}
+	return h.SourceID != 0 && a.pos.Sub(origin).Len() <= reach && g.WallHit(origin, a.pos) > 1
 }

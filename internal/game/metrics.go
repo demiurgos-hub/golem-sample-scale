@@ -30,6 +30,7 @@ type Sample struct {
 	Worker                                                                golem.WorkerID
 	LocalSessions                                                         int
 	WorkerStats                                                           golem.WorkerStats
+	ApplyHitLatencyNS                                                     []int64    `json:",omitempty"`
 	Crossings                                                             []Crossing `json:",omitempty"`
 	ReplicaPlayers, ReplicaOutlaws, ReplicaDeputies                       int
 	MovingOutlaws, MovingDeputies                                         int
@@ -85,6 +86,10 @@ func (g *Game) Observe(m *Monitor, output io.Writer) {
 		if start.IsZero() {
 			start = now
 			g.stats = Counters{}
+			if g.region != nil {
+				g.region.hitLatency = nil
+				g.region.crossings = nil
+			}
 			return
 		}
 		ns = append(ns, int64(wall))
@@ -207,6 +212,8 @@ func (g *Game) observeRegion(s *Sample) {
 	s.WorkerStats = r.worker.Stats()
 	s.Crossings = r.crossings
 	r.crossings = nil
+	s.ApplyHitLatencyNS = r.hitLatency
+	r.hitLatency = nil
 	for _, a := range r.ghosts {
 		switch a.Kind() {
 		case Player:

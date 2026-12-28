@@ -245,7 +245,7 @@ func TestRemoteEffectRules(t *testing.T) {
 	g := arena(t)
 	target := add(t, g, Player, 12, 10)
 	target.SetHp(50)
-	h := hitRequest{Source: 123, Origin: V{X: 10, Y: 10}, Amount: Restore, Life: target.Life()}
+	h := s.ApplyHitWorkerCommand{SourceID: 123, OriginX: 10, OriginY: 10, Amount: Restore, Life: target.Life()}
 	if !g.acceptHit(target, h) {
 		t.Fatal("near heal rejected")
 	}
@@ -254,13 +254,112 @@ func TestRemoteEffectRules(t *testing.T) {
 		t.Fatal("stale life accepted")
 	}
 	h.Life--
-	h.Origin.X = 1
+	h.OriginX = 1
 	if g.acceptHit(target, h) {
 		t.Fatal("distant heal accepted")
 	}
-	h.Origin.X = 11
+	h.OriginX = 11
 	h.Amount = -MeleeDamage
 	if g.acceptHit(target, h) {
 		t.Fatal("friendly attack accepted")
+	}
+}
+
+// Queue the effects before Run so the target cannot be touched synchronously.
+func TestApplyHitTargets(t *testing.T) {
+	m := &world.Map{Tiles: make([]byte, world.Size*world.Size)}
+	parent, games, err := NewPartitioned(testConfig(), m, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	from, to := games[0], games[1]
+	to.region.observed = true
+	source := add(t, from, Player, 511.75, 500)
+	attacker := installNPC(t, from, Outlaw, source.pos)
+	player := add(t, to, Player, 512.25, 500)
+	player.SetHp(50)
+	deputy := installNPC(t, to, Deputy, player.pos)
+	outlaw := installNPC(t, to, Outlaw, player.pos)
+	from.sendHit(source, player, Restore, V{})
+	from.sendHit(attacker, deputy, -OutlawDamage, V{})
+	from.sendHit(source, outlaw, -MeleeDamage, V{})
+	from.sendHit(source, deputy, -MeleeDamage, V{}) // invalid target
+	source.place(V{X: 500, Y: 500})
+	from.sendHit(source, outlaw, -MeleeDamage, V{}) // out of reach
+	source.place(attacker.pos)
+	player.SetLife(player.Life() + 1) // the first heal is stale
+	from.sendHit(source, player, Restore, V{})
+	from.sendHit(source, makeActor(player.pos, Outlaw), -MeleeDamage, V{}) // unpublished
+	if from.stats.RemoteHits != 6 || from.stats.UnsentHits != 1 || player.Hp() != 50 || deputy.Hp() != MaxHP || outlaw.Hp() != MaxHP {
+		t.Fatal("admission", from.stats)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	to.region.worker.OnTickEnd(func(uint64, time.Duration) { cancel() })
+	if err := parent.Run(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if player.Hp() != 50+Restore || deputy.Hp() != MaxHP-OutlawDamage || outlaw.Hp() != MaxHP-MeleeDamage ||
+		to.stats.AppliedHits != 3 || to.stats.RejectedHits != 3 || len(to.region.hitLatency) != 6 {
+		t.Fatalf("hp %d %d %d, stats %+v, latency %v", player.Hp(), deputy.Hp(), outlaw.Hp(), to.stats, to.region.hitLatency)
+	}
+}
+
+// A spectator on the other Worker sees the shot, then loses sight of the
+// shooter. Termination must still go to the original audience.
+func TestRemoteShotAudience(t *testing.T) {
+	m := &world.Map{Tiles: make([]byte, world.Size*world.Size)}
+	parent, games, err := NewPartitioned(testConfig(), m, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent.OnUpgrade(func(*http.Request) (any, error) { return botSpawn{V{X: 530, Y: 500}}, nil })
+	left := games[0]
+	shooter := add(t, left, Player, 511, 500)
+	id := shooter.EntityID()
+	// The synthetic shooter has no connection. Keep its session distinct from the spectator.
+	delete(left.players, shooter.session)
+	shooter.session = -1
+	left.players[shooter.session] = shooter
+	target := installNPC(t, left, Outlaw, V{X: 502, Y: 500})
+	left.region.worker.OnTickStart(func(uint64) {
+		if left.stats.Fired == 0 && len(left.rt.Server.SessionsKnowing(id)) != 0 {
+			left.launch(shooter, target.pos)
+			left.move(shooter, V{X: -16})
+		}
+	})
+	httpServer := httptest.NewServer(parent.WebSocketHandler())
+	defer httpServer.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	done := make(chan error, 1)
+	go func() { done <- parent.Run(ctx) }()
+	defer func() {
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Error(err)
+		}
+	}()
+	client := c.CreateClient()
+	var launched atomic.Int64
+	var removed atomic.Bool
+	client.Events.OnShotLaunched(func(e *c.ShotLaunchedEvent) { launched.Store(e.ShotId) })
+	client.Entities.OnRemove(func(entityID int64) {
+		if entityID == id {
+			removed.Store(true)
+		}
+	})
+	stopped := make(chan int64, 1)
+	client.Events.OnShotStopped(func(e *c.ShotStoppedEvent) { stopped <- e.ShotId })
+	if err := client.Connect(ctx, gc.ConnectOptions{URL: "ws" + strings.TrimPrefix(httpServer.URL, "http")}); err != nil {
+		t.Fatal(err)
+	}
+	defer client.Disconnect()
+	select {
+	case shot := <-stopped:
+		if shot == 0 || shot != launched.Load() || !removed.Load() {
+			t.Fatalf("launched %d, removed %t, stopped %d", launched.Load(), removed.Load(), shot)
+		}
+	case <-ctx.Done():
+		t.Fatalf("no stop after launch %d, removed %t", launched.Load(), removed.Load())
 	}
 }
