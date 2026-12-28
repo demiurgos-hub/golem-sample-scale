@@ -45,11 +45,15 @@ go run ./cmd/server -benchmark -workers 4
 
 `-benchmark` disables snapshots and Inspector for this process in every mode. Partitioned servers currently require both integrations to be off. The network endpoint and bot commands stay the same. Bot counts apply to the entire server.
 
+To configure a benchmark through the environment, set `FRONTIER_BENCHMARK=1`. In benchmark mode, `FRONTIER_WORKERS` (`1`, `2` or `4`) and `FRONTIER_TRANSPORT` (`websocket` or `webtransport`) override their flags. WebTransport benchmarks use datagrams for incremental state. Pass `-transport webtransport` to the bots too. WebSocket always uses the stream, as does WebTransport outside benchmark mode.
+
 The [partition setup](internal/game/partition.go) distributes one seeded population across the Workers. Each Worker receives remote actors up to 32 tiles (512 world units) past its authority boundary. That covers the 24-tile player radius, four-tile exit margin and another four tiles for movement during exchange. Each Worker owns its actor indexes, navigation and collision queries. The 48-search budget per tick is split evenly. Bot spawns are routed to their starting Worker. Independent ticks and random streams can change individual encounters.
 
-Remote actors participate in targeting through read-only replica data. The target's Worker applies damage or healing after checking the target's life and the interaction. Shots continue on their launching Worker, even after the player crosses a boundary. A cross-border projectile hit allows two ticks of target motion while the request travels to the owner.
+Remote actors participate in targeting through read-only replica data. The generated [ApplyHit command](schemas/worker_commands/apply_hit.yaml) follows the target to its current Worker. That Worker's handler checks the target's life and the interaction before applying damage or healing. Shots continue on their launching Worker, even after the player crosses a boundary. A cross-border projectile hit allows two ticks of target motion while the command travels to the owner. `SessionsKnowing` includes viewers on every Worker. Each shot keeps its launch audience for the stop event.
 
 The browser's `/api/pulse` shows Worker zero. Use `/api/pulse?recent=1` for the latest ten intervals per Worker, grouped by Worker ID. `Sessions` and `MinSessions` count players across the whole server. `LocalSessions`, live actors, respawn queues, replicas and tick times belong to each Worker. `Crossings` measures time from observing an actor outside its region to installing it on the new owner. `WorkerStats` carries engine counters since startup. Independent Workers sample at slightly different times, so a moving actor can appear on both sides of two adjacent samples.
+
+`HandoffStats`, `CommandQueueStats` and `ReplicaStats` cover one pulse interval. Use `HandoffStats.MaxLatency` for the longest completed handoff in that interval. Incoming batch processing and execution-slot waits are measured separately from `TickNS`. `ApplyHitLatencyNS` measures submission to handler entry, including hits rejected by the game. `WorkerMessagingStats` contains cumulative counts and a current pending-reply count.
 
 ## Watch replication in two windows
 

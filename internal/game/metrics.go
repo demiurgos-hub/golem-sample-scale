@@ -25,11 +25,16 @@ type Counters struct {
 	Deltas, StreamFrames, StreamMessages, DatagramFrames, DatagramPayloads int
 	ShotTicks, MaxShots                                                    int
 	RemoteHits, AppliedHits, RejectedHits, UnsentHits                      int
+	Inputs, CommandErrors, Disconnects, MaxPendingHandoffs                 int
 }
 type Sample struct {
 	Worker                                                                golem.WorkerID
 	LocalSessions                                                         int
 	WorkerStats                                                           golem.WorkerStats
+	WorkerMessagingStats                                                  golem.WorkerMessagingStats
+	HandoffStats                                                          golem.HandoffStats
+	CommandQueueStats                                                     golem.CommandQueueStats
+	ReplicaStats                                                          golem.ReplicaStats
 	ApplyHitLatencyNS                                                     []int64    `json:",omitempty"`
 	Crossings                                                             []Crossing `json:",omitempty"`
 	ReplicaPlayers, ReplicaOutlaws, ReplicaDeputies                       int
@@ -74,6 +79,8 @@ func (m *Monitor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	json.NewEncoder(w).Encode(m.last.Load())
 }
+
+// Observe publishes one-second pulse samples. Register it once per Game before Run.
 func (g *Game) Observe(m *Monitor, output io.Writer) {
 	if g.region != nil {
 		g.region.observed = true
@@ -86,16 +93,16 @@ func (g *Game) Observe(m *Monitor, output io.Writer) {
 		if start.IsZero() {
 			start = now
 			g.stats = Counters{}
-			if g.region != nil {
-				g.region.hitLatency = nil
-				g.region.crossings = nil
-			}
+			g.takeIntervals(&Sample{}) // Discard everything preceding the first measured tick.
 			return
 		}
 		ns = append(ns, int64(wall))
+		var workerStats golem.WorkerStats
 		players := len(g.players)
 		if g.region != nil {
 			players = int(g.region.mesh.players.Load())
+			workerStats = g.region.worker.Stats()
+			g.stats.MaxPendingHandoffs = max(g.stats.MaxPendingHandoffs, workerStats.Pending)
 		}
 		minimum = min(minimum, players)
 		r := g.rt.Server.ReplicationStats()
@@ -111,6 +118,9 @@ func (g *Game) Observe(m *Monitor, output io.Writer) {
 			return
 		}
 		s := Sample{Counters: *c, Start: start.UnixMilli(), End: now.UnixMilli(), Hz: float64(len(ns)) / now.Sub(start).Seconds(), Sessions: g.rt.Server.SessionCount(), MinSessions: minimum, Shots: len(g.shots), Pending: len(g.queue)}
+		g.takeIntervals(&s)
+		s.WorkerStats = workerStats
+		s.WorkerMessagingStats = g.rt.Server.WorkerMessagingStats()
 		for _, a := range g.players {
 			if a.conn == nil {
 				continue
@@ -204,16 +214,24 @@ func (g *Game) Observe(m *Monitor, output io.Writer) {
 	})
 }
 
+// Only the tick sampler drains interval counters. HTTP readers retain the
+// published slices, so the next interval needs its own backing arrays.
+func (g *Game) takeIntervals(s *Sample) {
+	w := g.rt.Server.Worker()
+	s.HandoffStats = w.TakeHandoffStats()
+	s.CommandQueueStats = w.TakeCommandQueueStats()
+	s.ReplicaStats = w.TakeReplicaStats()
+	if r := g.region; r != nil {
+		s.Crossings, r.crossings = r.crossings, nil
+		s.ApplyHitLatencyNS, r.hitLatency = r.hitLatency, nil
+	}
+}
+
 // Verify the slot ledger against active and queued actors and the engine's
 // local registry. Independent Workers sample at slightly different times.
 func (g *Game) observeRegion(s *Sample) {
 	r := g.region
 	s.Worker = r.worker.ID()
-	s.WorkerStats = r.worker.Stats()
-	s.Crossings = r.crossings
-	r.crossings = nil
-	s.ApplyHitLatencyNS = r.hitLatency
-	r.hitLatency = nil
 	for _, a := range r.ghosts {
 		switch a.Kind() {
 		case Player:

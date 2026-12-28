@@ -116,9 +116,17 @@ func New(rt *s.Runtime, m *world.Map, hz int) *Game {
 		})
 	}
 	srv.OnConnect(g.connect)
-	srv.OnDisconnect(func(session *golem.Session) { g.leave(session.ID) })
+	srv.OnDisconnect(func(session *golem.Session) {
+		g.stats.Disconnects++
+		g.leave(session.ID)
+	})
 	rt.Commands.OnInput(g.input)
-	rt.Commands.BindAllHandlers(nil)
+	rt.Commands.BindAllHandlers(func(sess *golem.Session, err error) {
+		g.stats.CommandErrors++
+		if srv.Partitioned() {
+			log.Printf("player command from session %d: %v", sess.ID, err)
+		}
+	})
 	srv.OnTick(func(_ float64, _ *golem.Server) { g.step() })
 	return g
 }
@@ -273,6 +281,7 @@ func (g *Game) spawn(session *golem.Session, from V) V {
 	return chosen
 }
 func (g *Game) input(id int64, c *s.SyncedPlayer, cmd *s.InputCommand) {
+	g.stats.Inputs++
 	a := g.players[id]
 	if a == nil || a.actorEntity != c || a.Hp() == 0 || cmd.Life != a.Life() || cmd.Seq <= a.seq || cmd.Action < 0 || cmd.Action > Heal {
 		return
